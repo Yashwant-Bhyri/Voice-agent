@@ -30,7 +30,7 @@
     posted:['Turn added. Check names, numbers and important details.','已添加本轮。请核对姓名、数字和重要细节。'],
     demo:['Practice translation','练习译文'], demoExample:['Example','示例'],
     demoNext:['Practice turn added.','已添加练习发言。'], nextZh:['Next: Mandarin','下一句：普通话'], nextEn:['Next: English','下一句：英语'],
-    healthDemo:['Practice only · no microphone','仅供练习 · 不开启麦克风'],
+    healthDemo:['Practice here · Open Two phones for voice','此处为练习 · 点击双机口译开启语音'],
     healthUnavailable:['Translation is not connected. The phrase card and local résumé still work.','翻译服务未连接。仍可使用常用语和本地简历。'],
     providerSetup:['Live setup is incomplete. Check the Beijing workspace ID and key in the server terminal.','实时设置未完成。请在服务器终端检查北京业务空间 ID 和密钥。'],
     accessSetup:['Live setup is incomplete: the server needs a separate private host code.','实时设置未完成：服务器需要单独的主持人代码。'],

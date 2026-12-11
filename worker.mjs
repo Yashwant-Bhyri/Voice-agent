@@ -1,0 +1,207 @@
+import {MODELS,configured,openQwen,other,attachQwen,attachCloud} from './providers.mjs';
+import {timingSafeEqual,randomBytes} from 'node:crypto';
+import {Buffer} from 'node:buffer';
+
+const alphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const makeCode=()=>Array.from(randomBytes(20),n=>alphabet[n&31]).join('');
+const seat=role=>({role,token:randomBytes(24).toString('base64url'),credit:64000,last:Date.now(),seen:Date.now()});
+const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&
+  /^[a-zA-Z0-9_-]{24,128}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const json=(obj,status=200)=>Response.json(obj,{status,headers:{'cache-control':'no-store'}});
+const fail=(error,status=400)=>json({error},status);
+const close=ws=>{try{ws?.close(1000,'ended');}catch{}};
+const send=(ws,msg)=>ws.send(typeof msg==='object'&&!ArrayBuffer.isView(msg)&&!(msg instanceof ArrayBuffer)?JSON.stringify(msg):msg);
+
+export default {
+  async fetch(req,env){
+    const url=new URL(req.url), path=url.pathname;
+    if(!path.startsWith('/rt/'))return env.ASSETS.fetch(req);
+    const origin=req.headers.get('Origin');
+    if(origin!==url.origin&&origin!=='https://yashwant-bhyri.github.io'&&
+       !(origin===null&&req.method==='GET'&&path==='/rt/health'))return fail('origin_not_allowed',403);
+    const cors={'Access-Control-Allow-Origin':origin||url.origin,'Vary':'Origin',
+      'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Fair-Access-Code, X-Fair-Mode, X-Fair-Room'};
+    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+    let res;
+    if(req.method==='GET'&&path==='/rt/health'){
+      res=json({cloud:!!env.AI,qwen:configured(env),version:2});
+    }else{
+      // A single small event hub coordinates clients arriving at different edges.
+      const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
+      res=await hub.fetch(req);
+      if(res.status===101)return res;
+    }
+    return new Response(res.body,{status:res.status,headers:{...Object.fromEntries(res.headers),...cors}});
+  }
+};
+
+export class Room {
+  constructor(hub,mode){
+    this.hub=hub; this.mode=mode; this.code=makeCode(); this.seats={en:seat('en')};
+    this.deadline(180000,'invite_expired');
+  }
+  deadline(ms,reason){
+    clearTimeout(this.timer);
+    this.expires=Date.now()+ms;
+    this.timer=setTimeout(()=>this.end(reason),ms);
+  }
+  member(role){
+    const s=this.seats[role]??=seat(role);
+    return {role,mode:this.mode,code:this.code,token:s.token};
+  }
+  broadcast(msg){
+    if(this.closed)return;
+    for(const s of Object.values(this.seats))if(s.ws)try{send(s.ws,msg);}catch{this.end('peer_closed');}
+  }
+  caption(source,kind,text,turnId,final){
+    this.broadcast({type:'transcript',source,kind,text,turnId,final});
+  }
+  audio(source,data){
+    if(!this.closed)send(this.seats[other(source)].ws,data);
+  }
+  end(reason){
+    if(this.closed)return;
+    this.closed=true; this.hub.rooms.delete(this.code);
+    clearTimeout(this.timer); clearInterval(this.heartbeat);
+    for(const s of Object.values(this.seats)){
+      s.flush?.();
+      try{send(s.ws,reason?{type:'error',code:reason}:{type:'ended'});}catch{}
+      close(s.ws);
+      if(s.upstream&&this.mode==='translate'&&s.ready){
+        try{send(s.upstream,{type:'session.finish'});}catch{}
+        setTimeout(()=>close(s.upstream),2500);
+      }else close(s.upstream);
+    }
+  }
+  ready(s){
+    if(this.closed)return;
+    s.ready=true;
+    if(!this.seats.en.ready||!this.seats.zh?.ready||this.active)return;
+    this.active=true;
+    const seconds=this.mode==='check'?30:600;
+    this.deadline(seconds*1000,'session_expired');
+    for(const p of Object.values(this.seats)){
+      p.seen=Date.now();
+      send(p.ws,{type:'ready',role:p.role,mode:this.mode,audioMode:'pcm16',inputRate:16000,outputRate:24000,seconds});
+    }
+    this.heartbeat=setInterval(()=>{
+      if(Object.values(this.seats).some(p=>Date.now()-p.seen>35000))this.end('peer_closed');
+      else this.broadcast({type:'ping'});
+    },10000);
+  }
+  async start(){
+    if(!this.seats.en.ws||!this.seats.zh?.ws||this.started)return;
+    this.started=true;
+    this.deadline(20000,'provider_timeout');
+    const env=this.hub.env;
+    if(Object.hasOwn(MODELS,this.mode)&&!this.hub.reserve('qwen',12))return this.end('quota');
+    await Promise.all(Object.values(this.seats).map(async p=>{
+      try{
+        if(this.mode==='check'){
+          p.push=data=>this.audio(p.role,data); this.ready(p);
+        }else if(this.mode==='cloud'){
+          attachCloud(this,p,env.AI,()=>this.hub.reserve('cloud',240)); this.ready(p);
+        }else{
+          const ws=await openQwen(env,this.mode);
+          if(this.closed){ws.accept();close(ws);return;}
+          attachQwen(this,p,ws);
+        }
+      }catch(e){this.end(e.message==='provider_access'?'provider_access':'provider_unavailable');}
+    }));
+  }
+  receive(s,data){
+    if(this.closed)return;
+    const now=Date.now(); s.seen=now;
+    if(data instanceof ArrayBuffer){
+      if(!this.active||s.muted||s.textOnly)return;
+      if(data.byteLength!==640)return this.end('invalid_audio');
+      s.credit=Math.min(64000,s.credit+Math.max(0,now-s.last)*32)-data.byteLength;
+      s.last=now;
+      if(s.credit<0)return this.end('input_limit');
+      s.push(data);return;
+    }
+    if(typeof data!=='string'||data.length>1024)return this.end('invalid_control');
+    const m=JSON.parse(data);
+    if(m.type==='stop')this.end();
+    else if(m.type==='pong')return;
+    else if(m.type==='mute'&&typeof m.muted==='boolean'){
+      s.muted=m.muted;if(s.muted)s.flush?.();
+    }else if(m.type==='text'&&this.active&&s.text&&typeof m.text==='string'&&m.text.trim()&&m.text.length<=300){
+      if(now-(s.lastText||0)<900)return;
+      s.lastText=now; s.text(m.text.trim());
+    }else this.end('invalid_control');
+  }
+}
+
+export class FairHub {
+  constructor(ctx,env){
+    this.env=env;this.rooms=new Map();this.clients=0;
+    this.sql=ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS usage (kind TEXT PRIMARY KEY, day INTEGER, count INTEGER)');
+  }
+  // Only aggregate counts survive a restart. No audio, credentials or transcripts.
+  reserve(kind,max){
+    const day=Math.floor(Date.now()/86400000);
+    const row=this.sql.exec('SELECT count FROM usage WHERE kind=? AND day=?',kind,day).toArray()[0];
+    const count=row?.count||0;
+    if(count>=max)return false;
+    this.sql.exec('INSERT OR REPLACE INTO usage VALUES(?,?,?)',kind,day,count+1);
+    return true;
+  }
+  fetch(req){
+    const path=new URL(req.url).pathname;
+    if(req.method==='GET'&&path==='/rt/ws'&&req.headers.get('Upgrade')?.toLowerCase()==='websocket'){
+      if(this.clients>=32)return fail('busy',429);
+      const [client,server]=Object.values(new WebSocketPair());
+      this.accept(server);
+      return new Response(null,{status:101,webSocket:client});
+    }
+    if(req.method!=='POST')return fail('method_not_allowed',405);
+    if(path==='/rt/rooms'){
+      const mode=req.headers.get('X-Fair-Mode');
+      if(Object.hasOwn(MODELS,mode)){
+        if(!configured(this.env))return fail('configuration',503);
+        if(!equal(req.headers.get('X-Fair-Access-Code'),this.env.FAIR_ACCESS_CODE))return fail('access_required',403);
+      }else if(mode!=='check'&&!(mode==='cloud'&&this.env.AI))return fail('configuration',503);
+      if(this.rooms.size>=12||[...this.rooms.values()].filter(r=>r.mode===mode).length>=5)return fail('busy',429);
+      const room=new Room(this,mode);
+      this.rooms.set(room.code,room);
+      return json(room.member('en'),201);
+    }
+    if(path==='/rt/join'){
+      const room=this.rooms.get(req.headers.get('X-Fair-Room'));
+      if(!room||room.expires<=Date.now())return fail('room_unavailable',404);
+      if(room.seats.zh)return fail('room_full',409);
+      return json(room.member('zh'));
+    }
+    return fail('unknown',404);
+  }
+  accept(ws){
+    let room,s,done=false;
+    this.clients++;
+    const leave=()=>{
+      if(done)return;
+      done=true; clearTimeout(timeout); this.clients--; room?.end('peer_closed');close(ws);
+    };
+    const timeout=setTimeout(leave,7000);
+    ws.binaryType='arraybuffer';
+    ws.addEventListener('close',leave);ws.addEventListener('error',leave);
+    ws.addEventListener('message',({data})=>{
+      if(done)return;
+      try{
+        if(room){room.receive(s,data);return;}
+        if(typeof data!=='string'||data.length>512)throw Error();
+        const m=JSON.parse(data),r=this.rooms.get(m.code);
+        if(m.type!=='hello'||m.consent!==true||!r||r.started||r.expires<=Date.now()||m.mode!==r.mode)throw Error();
+        s=Object.values(r.seats).find(p=>equal(m.token,p.token));
+        if(!s||s.ws)throw Error();
+        clearTimeout(timeout);room=r;s.ws=ws;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
+        room.broadcast({type:'peer',ready:false});void room.start();
+      }catch{
+        try{send(ws,{type:'error',code:'room_unavailable'});}catch{}
+        leave();
+      }
+    });
+    ws.accept();
+  }
+}

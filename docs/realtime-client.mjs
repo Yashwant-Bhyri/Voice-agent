@@ -33,10 +33,10 @@ function memberOf(data) {
   if (!data || !CODE.test(data.code ?? '') || !TOKEN.test(data.token ?? '') || !ROLES.has(data.role)) {
     throw new RealtimeError('invalid_room_response');
   }
-  return Object.freeze({code:data.code,token:data.token,role:data.role});
+  return Object.freeze({code:data.code,token:data.token,role:data.role,...(data.mode?{mode:data.mode}:{})});
 }
 
-async function postRoom(relay,path,{accessCode,signal,fetchImpl=globalThis.fetch}={}) {
+async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=globalThis.fetch}={}) {
   const base = relayOrigin(relay);
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -45,6 +45,8 @@ async function postRoom(relay,path,{accessCode,signal,fetchImpl=globalThis.fetch
   const timer = setTimeout(abort,10000);
   try {
     const headers = {'Content-Type':'application/json','Accept':'application/json'};
+    if (mode) headers['X-Fair-Mode']=mode;
+    if (roomCode) headers['X-Fair-Room']=roomCode;
     if (accessCode) headers['X-Fair-Access-Code'] = accessCode;
     const response = await fetchImpl(new URL(path,base),{
       method:'POST', headers, body:'{}', credentials:'omit', redirect:'error',
@@ -65,6 +67,7 @@ async function postRoom(relay,path,{accessCode,signal,fetchImpl=globalThis.fetch
 }
 
 export function createRealtimeRoom(relay,{accessCode,...options}={}) {
+  if(['cloud','check'].includes(options.mode))return postRoom(relay,'/rt/rooms',{...options});
   if (typeof accessCode !== 'string' || !/^[A-Za-z0-9_-]{24,128}$/.test(accessCode)) {
     return Promise.reject(new RealtimeError('access_code_required'));
   }
@@ -75,7 +78,7 @@ export function joinRealtimeRoom(relay,code,options={}) {
   if (typeof code !== 'string' || !CODE.test(code.toUpperCase())) {
     return Promise.reject(new RealtimeError('room_code_invalid'));
   }
-  return postRoom(relay,'/rt/rooms/' + code.toUpperCase() + '/join',{
+  return postRoom(relay,'/rt/join',{roomCode:code.toUpperCase(),
     signal:options.signal,fetchImpl:options.fetchImpl,
   });
 }
@@ -102,8 +105,8 @@ function notify(handler,data) {
 }
 
 export class Pcm24Player {
-  constructor(context,{onActivity}={}) {
-    this.context = context;
+  constructor(context,{onActivity,maxQueue=MAX_QUEUED_MS}={}) {
+    this.context = context; this.maxQueue=maxQueue;
     this.onActivity = onActivity;
     this.cursor = 0;
     this.echoUntil = 0;
@@ -117,7 +120,7 @@ export class Pcm24Player {
     const count = data.byteLength / 2;
     const now = this.context.currentTime;
     const duration = count / PLAYBACK_RATE;
-    if (Math.max(this.cursor-now,0)*1000 + duration*1000 > MAX_QUEUED_MS) return false;
+    if (Math.max(this.cursor-now,0)*1000 + duration*1000 > this.maxQueue) return false;
     const cursor = Math.max(this.cursor,now + (this.cursor <= now ? WARMUP_LEAD : 0));
     const source = this.context.createBufferSource();
     const buffer = this.context.createBuffer(1,count,PLAYBACK_RATE);
@@ -170,7 +173,7 @@ export class Pcm24Player {
  */
 export function createRealtimeClient({
   relay,member,onState,onTranscript,onError,onMetrics,
-  echoGuard = true, websocket = globalThis.WebSocket,
+  textOnly=false, echoGuard = true, websocket = globalThis.WebSocket,
   audioContext = globalThis.AudioContext || globalThis.webkitAudioContext,
   mediaDevices = globalThis.navigator?.mediaDevices,
   AudioWorkletNodeImpl = globalThis.AudioWorkletNode,
@@ -180,6 +183,7 @@ export function createRealtimeClient({
   let socket, context, player, stream, input, capture, sink, echoTimer, readyTimer, sessionTimer;
   let requested, up, muted, listening, playbackPaused, forwardGate, epoch;
   let phase = 'idle', mode = null;
+  let speaking=false, watchdog;
   let closed = false, gateGeneration = 0;
   let requests = 0, received = 0, droppedInput = 0, droppedOutput = 0;
   requested = up = muted = listening = playbackPaused = forwardGate = false;
@@ -201,7 +205,7 @@ export function createRealtimeClient({
     notify(onMetrics,{sentFrames:requests,receivedChunks:received,droppedInput,droppedOutput});
   }
   function canCapture() {
-    return !closed && up && !muted && !!capture && context?.state === 'running' &&
+    return !closed && up && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
       !(echoGuard && player?.isAudible());
   }
   function updateGate() {
@@ -233,7 +237,7 @@ export function createRealtimeClient({
     forwardGate = false;
     clearTimeout(echoTimer);
     clearTimeout(readyTimer);
-    clearTimeout(sessionTimer);
+    clearTimeout(sessionTimer); clearTimeout(watchdog);
     if (signal) say({type:'stop'});
     if (capture) {
       try { capture.port.postMessage({type:'gate',open:false,generation:++gateGeneration}); } catch {}
@@ -252,11 +256,12 @@ export function createRealtimeClient({
     if (closed || up) return;
     if (data.role !== auth.role || data.audioMode !== 'pcm16' ||
       data.inputRate !== CAPTURE_RATE || data.outputRate !== PLAYBACK_RATE ||
-      !['mock','alibaba'].includes(data.mode)) {
+      (auth.mode ? auth.mode!==data.mode : !['mock','alibaba'].includes(data.mode))) {
       finish('relay_audio_format_invalid'); return;
     }
     mode = data.mode;
     up = true;
+    if(textOnly && mode==='cloud'){clearTimeout(readyTimer);transition('live');return;}
     // The connect deadline also bounds any outstanding capture grant. When
     // teardown wins the race, the late permission result is stopped below.
     const current = epoch;
@@ -311,6 +316,10 @@ export function createRealtimeClient({
   }
   function receive(event) {
     if (closed) return;
+    if(auth.mode) {
+      clearTimeout(watchdog);
+      watchdog=setTimeout(()=>finish('relay_disconnected',{signal:true}),up?42000:195000);
+    }
     const data = event.data;
     if (data instanceof ArrayBuffer) {
       // Nothing audible until the relay verifies both members and the sender
@@ -324,6 +333,7 @@ export function createRealtimeClient({
     let packet;
     try { packet = JSON.parse(data); } catch { return; }
     if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
+    if (packet.type === 'ping') {say({type:'pong'});return;}
     if (packet.type === 'ready') { void receiveReady(packet); return; }
     if (packet.type === 'peer') {
       if (packet.ready === false) {
@@ -350,14 +360,15 @@ export function createRealtimeClient({
   async function start() {
     if (requested || closed) return;
     requested = true;
-    if (!websocket || !audioContext || !mediaDevices?.getUserMedia || !AudioWorkletNodeImpl) {
+    if (!websocket || (!textOnly && (!audioContext || !mediaDevices?.getUserMedia || !AudioWorkletNodeImpl))) {
       finish('realtime_not_supported'); return;
     }
     // Locally bounded even if audio setup or the relay never settles.
-    readyTimer = setTimeout(() => finish('realtime_start_timeout',{signal:true}),120000);
+    readyTimer = setTimeout(() => finish('realtime_start_timeout',{signal:true}),185000);
     try {
+      if (!textOnly) {
       context = new audioContext({latencyHint:'interactive'});
-      player = new Pcm24Player(context,{onActivity:echoActivity});
+      player = new Pcm24Player(context,{onActivity:echoActivity,maxQueue:8000});
       context.onstatechange = () => {
         // Do not display a live microphone while the OS has suspended audio
         // (for example an incoming phone call). Avoid silent automatic resume.
@@ -375,13 +386,14 @@ export function createRealtimeClient({
       }
       await context.audioWorklet.addModule(WORKLET_URL.href);
       if (closed) return;
+      }
       const wsUrl = new URL('/rt/ws',origin);
       wsUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new websocket(wsUrl);
       socket.binaryType = 'arraybuffer';
       socket.addEventListener('open',() => {
         if (closed) return;
-        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true})) {
+        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true,...(auth.mode?{mode:auth.mode,textOnly}:{})})) {
           finish('relay_disconnected');return;
         }
         transition('waiting_for_peer');
@@ -415,5 +427,7 @@ export function createRealtimeClient({
     notify(onState,snapshot());
   }
 
-  return Object.freeze({start,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
+  function setSpeaking(value) { speaking=value;updateGate(); }
+  function sendText(text) {return up && mode==='cloud' && say({type:'text',text});}
+  return Object.freeze({start,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
 }

@@ -1,0 +1,26 @@
+name = "fair-interpreter"
+main = "worker.mjs"
+compatibility_date = "2026-04-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[assets]
+directory = "./docs"
+binding = "ASSETS"
+run_worker_first = ["/rt/*"]
+
+[ai]
+binding = "AI"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "FairHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FairHub"]
+
+[observability]
+enabled = false

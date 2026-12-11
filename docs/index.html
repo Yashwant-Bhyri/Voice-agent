@@ -11,7 +11,9 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
   <script src="./live-ui.mjs" type="module"></script>
-  <meta name="fair-relay-origin" content="">
+  <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="./rooms.css">
   <script src="./app.js" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -24,6 +26,7 @@
       <button type="button" class="icon-button" data-sheet="settings-sheet" aria-haspopup="dialog" aria-controls="settings-sheet" aria-label="Settings · Language" data-label-en="Settings · Language" data-label-zh="设置 · 界面语言"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
     </header>
     <main id="main">
+      <button class="room-launch" data-sheet="realtime-sheet"><strong data-en="Two phones" data-zh="双机口译">Two phones</strong><span>English ⇄ 普通话　→</span></button>
       <div class="direction" role="group" aria-label="Who is speaking? / 现在谁在说话？">
         <button id="source-en" type="button" aria-pressed="true" aria-label="English to Mandarin" data-label-en="English to Mandarin" data-label-zh="英语翻译成普通话"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2m4.5-6v10M12 3v18m4.5-13v8M21 10v4" stroke-width="2.8"/></svg><span lang="en">English</span></button>
         <svg class="icon direction-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>
@@ -292,45 +295,61 @@
         <button id="lang-en" type="button" lang="en" aria-pressed="true">English</button>
         <button id="lang-zh" type="button" lang="zh-Hans" aria-pressed="false">简体中文</button>
       </div>
-      <details class="host-setup">
-        <summary data-en="Host setup (live mode only)" data-zh="主持人设置（仅限在线模式）">Host setup (live mode only)</summary>
-        <div class="field">
-          <label for="access-code" data-en="Private host code" data-zh="主持人专用代码">Private host code</label>
-          <input id="access-code" type="password" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="access-code-hint">
-          <p id="access-code-hint" class="small muted" data-en="This is the app’s host code, not an API key. Do not share it with a guest; use the room link or room code." data-zh="请输入本工具的主持人代码，不是 API 密钥。请勿分享此代码；邀请对方时请使用房间链接或房间代码。">This is the app’s host code, not an API key. Do not share it with a guest; use the room link or room code.</p>
-        </div>
-      </details>
+      
       <p class="small muted" data-en="Machine translation can make mistakes. Confirm names, numbers and important details together." data-zh="机器翻译可能有误。请当面确认姓名、数字和其他重要信息。">Machine translation can make mistakes. Confirm names, numbers and important details together.</p>
       <p class="small sheet-status" role="status" data-sheet-status></p>
     </section>
   </dialog>
 
   <dialog id="realtime-sheet" class="sheet" aria-labelledby="realtime-title">
-    <header class="sheet-head"><h2 id="realtime-title">Live conversation · 实时口译</h2>
+    <header class="sheet-head"><h2 id="realtime-title">Two phones · 双机口译</h2>
       <button type="button" class="icon-button" data-close aria-label="Close">×</button></header>
     <section class="sheet-body">
-      <p id="realtime-status" role="status">Checking relay configuration…</p>
-      <div id="realtime-setup" hidden>
-       <details><summary>Host setup · 主持人设置</summary>
-        <label for="realtime-access">Private relay access code (not your Alibaba key)</label>
-        <input id="realtime-access" type="password" autocomplete="off" spellcheck="false">
-        <button id="realtime-create" type="button" class="button">Start as English · 我说英语</button>
-       </details>
-       <label for="realtime-code">Room code · 房间代码</label>
-       <input id="realtime-code" type="text" maxlength="32" autocomplete="off" spellcheck="false">
-       <button id="realtime-join" type="button" class="button">Join as Mandarin · 我说普通话</button>
+      <p id="realtime-status" role="status">Checking service… 正在连接…</p>
+      <div id="realtime-setup" class="stack">
+        <section id="realtime-host" class="stack">
+          <label for="realtime-engine">I speak English · 我说英语</label>
+          <select id="realtime-engine">
+            <option value="cloud">Cloudflare AI · Free / 免费</option>
+            <option value="omni">Qwen 3.8 Omni Flash Realtime</option>
+            <option value="translate">Qwen 3.8 LiveTranslate</option>
+          </select>
+          <div id="realtime-private" hidden>
+            <label for="realtime-access">Private host code · 主持人代码</label>
+            <input id="realtime-access" type="password" autocomplete="off" spellcheck="false" placeholder="Host code only · No API keys">
+          </div>
+          <button id="realtime-create" type="button" class="button button-primary" disabled>Create room · 创建房间</button>
+        </section>
+        <div class="stack">
+          <label for="realtime-code">我说普通话 · Join with a code</label>
+          <input id="realtime-code" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="房间代码 · Room code">
+          <button id="realtime-join" type="button" class="button">Join room · 加入房间</button>
+        </div>
+        <button id="realtime-check" class="text-button">Check both directions · 测试双向连接</button>
+        <a href="./mandarin-phrase-card.pdf" class="small" download>Save offline phrases · 下载常用语</a>
       </div>
-      <p><a id="realtime-invite" hidden rel="noreferrer">Open invite link · 邀请链接</a></p>
-      <div id="realtime-qr"></div>
-      <button id="realtime-copy" type="button" class="button" hidden>Copy invite · 复制邀请</button>
-      <section id="realtime-controls" hidden aria-label="Live conversation controls">
-        <label><input id="realtime-consent" type="checkbox"> I agree to stream my voice to Alibaba for translation and share the result with the other phone. 我同意将语音发送给阿里云翻译，并将译文分享给对方。</label>
-         <label><input id="realtime-headphones" type="checkbox"> Both people are using headphones (allow simultaneous speech) · 双方均戴耳机（允许同时说话）</label>
-        <button id="realtime-start" type="button" class="button button-primary" disabled>Connect mic · 连接麦克风</button>
-        <button id="realtime-mute" type="button" class="button" disabled>Mute · 静音</button>
-        <button id="realtime-stop" type="button" class="button button-danger" disabled>End · 结束</button>
+      <section id="realtime-controls" class="stack" hidden>
+        <div id="realtime-invitation" hidden>
+          <div id="realtime-qr"></div>
+          <p id="realtime-number"></p>
+          <button id="realtime-copy" type="button" class="text-button">Copy invite · 复制邀请</button>
+        </div>
+        <div id="realtime-choices" class="stack">
+          <label><input id="realtime-keyboard" type="checkbox"> Keyboard only · 只用键盘</label>
+          <label><input id="realtime-headphones" type="checkbox"> Headphones on both sides · 双方均戴耳机</label>
+          <label><input id="realtime-consent" type="checkbox"> <span id="realtime-disclosure"></span></label>
+          <button id="realtime-start" type="button" class="button button-primary" disabled>Connect · 连接</button>
+        </div>
+        <div id="realtime-caption" class="turns" aria-live="polite"></div>
+        <form id="realtime-form" hidden>
+          <input id="realtime-text" maxlength="300" placeholder="Type here · 输入文字" aria-label="Message" autocomplete="off" required>
+          <button class="button" id="realtime-send">Send · 发送</button>
+        </form>
+        <div class="actions">
+          <button id="realtime-mute" type="button" class="button" hidden>Mute · 静音</button>
+          <button id="realtime-stop" type="button" class="button button-danger">End · 结束</button>
+        </div>
       </section>
-      <div id="realtime-caption" class="turns" aria-live="polite" aria-label="Realtime captions"></div>
     </section>
   </dialog>
 </body>
