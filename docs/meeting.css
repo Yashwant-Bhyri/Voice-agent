@@ -85,7 +85,7 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 #realtime-bar {position:sticky;bottom:0;z-index:2;background:#171a22;border-top:1px solid #ffffff12;justify-content:center;gap:clamp(10px,3vw,30px);padding:14px 8px max(14px,env(safe-area-inset-bottom))}
 #realtime-bar button {min-width:70px;flex-direction:column;gap:5px;font-size:.75rem;font-weight:550}
 #realtime-bar svg {border-radius:15px;background:#343a49;padding:11px;width:54px;height:46px}
-#realtime-bar button[aria-pressed=false]:not(#realtime-mute) svg,#realtime-bar #realtime-mute[aria-pressed=true] svg {background:#472c33;color:#ffaca8}
+#realtime-bar button[aria-pressed=false]:not(#realtime-mute):not(#realtime-buddy) svg,#realtime-bar #realtime-mute[aria-pressed=true] svg {background:#472c33;color:#ffaca8}
 #realtime-bar #realtime-stop svg {background:#dd3547;border-radius:23px;width:64px}
 @media(max-width:820px){
   .meet-layout {display:flex;flex-direction:column;width:min(100%,540px);padding:18px 16px;gap:18px}
@@ -224,7 +224,9 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 #realtime-sheet #realtime-choices label {background:#ffffff04;border-radius:12px;padding:10px;border:1px solid var(--line)}
 #realtime-sheet #realtime-choices label:has(input:checked){background:#738cff0e;border-color:#839afa70}
 #realtime-sheet #realtime-bar {background:#121724eb;backdrop-filter:blur(18px)}
-#realtime-bar #realtime-buddy[aria-pressed=false] svg {background:#343a49;color:#fff}
+#realtime-title:focus {outline:none}
+#realtime-sheet #realtime-result:empty {display:none}
+#realtime-sheet #realtime-result:not(:empty)[data-error=true] {color:#ffb7ad;background:#e9676715}
 #realtime-bar #realtime-buddy[aria-pressed=true] svg {background:var(--blue)}
 #realtime-sheet #realtime-highlights {white-space:pre-line;overflow:auto;max-height:23dvh}
 #realtime-sheet #realtime-notes {color:var(--ink);width:min(640px,95vw);max-height:90dvh;overscroll-behavior:contain;padding-top:0}

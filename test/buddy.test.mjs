@@ -24,3 +24,39 @@ test('chimes play once per peer arrival and departure and honor silent mode',t=>
   tones.unlock();tones.join(false);tones.leave(false);
   assert.deepEqual(notes,[587.33,880,659.25,440]);
 });
+
+test('notebook persists only final captions once and keeps private notes out of highlights',async t=>{
+  const entries=new Map(),elements=new Map();
+  globalThis.document={getElementById(id){
+    if(!elements.has(id))elements.set(id,{});
+    return elements.get(id);
+  }};
+  globalThis.indexedDB={open(){
+    const req={result:{transaction(){
+      const tx={objectStore:()=>({put(entry){
+        const copy=structuredClone(entry);
+        queueMicrotask(()=>{entries.set(copy.id,copy);tx.oncomplete();});
+        return {result:copy.id};
+      }})};
+      return tx;
+    }}};
+    queueMicrotask(()=>req.onsuccess());return req;
+  }};
+  t.after(()=>{delete globalThis.document;delete globalThis.indexedDB;});
+  const {notebook}=await import('../docs/notebook.mjs');
+  const first=notebook(),second=notebook();
+  const line={source:'zh',kind:'translation',text:'Send your application next week.',turnId:'01'};
+  first.caption({...line,final:false});
+  assert.equal(await first.finish(),null);
+  first.caption({...line,final:true});first.caption({...line,final:true});
+  first.note('private');first.note('private details');
+  const entry=entries.get(await first.finish());
+  assert.equal(entry.lines.length,1);
+  assert.equal(entry.privateNotes,'private details');
+  assert.doesNotMatch(first.summary(),/private/);
+  second.note('no caption consent');
+  const other=entries.get(await second.finish());
+  assert.notEqual(other.id,entry.id);
+  assert.deepEqual(other.lines,[]);
+  assert.equal(second.summary(),'');
+});

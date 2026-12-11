@@ -1,4 +1,4 @@
-import {notebook,openNotebook} from './notebook.mjs?v=10';
+import {notebook,openNotebook} from './notebook.mjs?v=11';
 import {meetingTones} from './buddy.mjs';
 import makeQr from './qrcode-lib.mjs';
 import * as lib from './realtime-client.mjs?v=10';
@@ -24,6 +24,7 @@ $('buddy').onclick=()=>{
   $('highlights').textContent=book?.summary()||'';
   update();
   if(pad)$('jot').focus();
+  else if(cc)$('caption').scrollTop=$('caption').scrollHeight;
 };
 $('jot').oninput=()=>{
   if(!active||member?.role!=='en')return;
@@ -32,7 +33,7 @@ $('jot').oninput=()=>{
 function selectGuest(guest){
   if(member||busy)return;
   show('host',!guest);
-  if(guest)$('access').value='';
+  if(guest){$('access').value=$('expected').value='';$('tests').open=false;}
   else $('code').value='';
   info();
 }
@@ -252,7 +253,7 @@ function update(){
   show('invitation',member?.role==='en'&&!active);
   toggle('mute',muted,guest?(muted?'取消静音':'静音'):(muted?'Unmute':'Mute'));
   toggle('sound',sound,guest?(sound?'扬声器':'声音已关'):(sound?'Speaker':'Sound off'));
-  toggle('cc',cc,guest?(cc?'字幕':'字幕已关'):(cc?'Captions':'CC off'));
+  toggle('cc',cc&&!pad,guest?(cc?'字幕':'字幕已关'):(cc?'Captions':'CC off'));
   $('stop').querySelector('span').textContent=guest?'离开':'Leave';
 }
 function info(){
@@ -287,7 +288,7 @@ function reset(){
   if(finished)finished.finish().then(id=>{
     if(at!==epoch||member)return;
     reviewId=id;update();
-    if(!id&&!$('status').dataset.error.includes('true'))status('No notes saved. Check local storage or caption consent.');
+    if(!id&&$('status').dataset.error!=='true')status('No notes saved. Check local storage or caption consent.');
   });
   const old=client; client=null;member=null;busy=active=muted=false;
   old?.stop();
@@ -389,13 +390,14 @@ function start(){
   if(member.mode==='cloud'&&window.speechSynthesis){
     try{speechSynthesis.speak(new SpeechSynthesisUtterance(' '));}catch{}
   }
-  if(chimes)tones.unlock();
+  tones.unlock();
   client=lib.createRealtimeClient({
     relay:origin,member,textOnly,echoGuard:!$('headphones').checked,
     saveCaptions:$('save').checked,
     onStorageConsent:allowed=>{
       if(mine!==epoch)return;
       if(allowed){saveLine=true;book=notebook();}
+      startClock();
       const duplex=$('headphones').checked&&!textOnly;
       $('retention').textContent=member.role==='en'?
         [(duplex?'Full duplex':textOnly?'Keyboard':'Echo protection'),allowed?'Saving on this device':'Captions unsaved'].join(' · '):
@@ -434,7 +436,7 @@ $('sound').onclick=()=>{
   update();
 };
 $('cc').onclick=()=>{
-  pad=false;cc=!cc;update();
+  cc=pad||!cc;pad=false;update();
   if(cc)$('caption').scrollTop=$('caption').scrollHeight;
 };
 $('create').onclick=()=>setup(true);
@@ -471,7 +473,9 @@ async function testConnection(sample,probe=false){
     await probing;
     if(mine!==epoch)return;
     if(probe){
-      await lib.checkQwenConnection(origin,{mode,accessCode:$('access').value.trim(),workspace:$('expected').value,signal:checkController.signal});
+      const workspace=$('expected').value;
+      $('expected').value='';
+      await lib.checkQwenConnection(origin,{mode,accessCode:$('access').value.trim(),workspace,signal:checkController.signal});
       if(mine===epoch)result.textContent=names[mode]+' accepted the session settings. Test both voices next.';
     }else if(sample){
       const {checkSpeech}=await import('./voice-check.mjs?v=10');
@@ -490,7 +494,10 @@ async function testConnection(sample,probe=false){
       result.dataset.error='true';
       result.textContent=message(e)||(sample?'Sample interrupted. Check both directions before retrying.':'Unable to complete the relay check. Try another network.');
     }
-  }finally{if(mine===epoch){busy=false;update();}}
+  }finally{if(mine===epoch){
+    busy=false;update();
+    if($('tests').open)result.scrollIntoView({block:'nearest'});
+  }}
 }
 $('probe').onclick=()=>testConnection(false,true);
 $('check').onclick=()=>testConnection(false);

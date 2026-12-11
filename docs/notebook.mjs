@@ -2,7 +2,9 @@
 import {recap} from './buddy.mjs';
 const $=id=>document.getElementById(id);
 const status=text=>$('notes-status').textContent=text;
-let database,selected,resumeUrl,version=0;
+let database,selected,resumeUrl,version=0,dirty=false;
+const discard=()=>!dirty||confirm('Discard unsaved notebook changes?');
+function changed(){dirty=true;status('Unsaved changes · Choose Save notes to keep them.');}
 function open(){
   if(!database)database=new Promise((resolve,reject)=>{
     const req=indexedDB.open('fair-private-v1',1);
@@ -38,7 +40,7 @@ function clearDraft(){
   $('notes-draft').value='';
 }
 function show(m){
-  selected=m;
+  selected=m;dirty=false;
   clearDraft();
   $('notes-detail').hidden=!m;
   $('notes-history').replaceChildren();
@@ -69,7 +71,13 @@ async function refresh(prefer){
   if(!history.length)list.add(new Option('No saved meetings',''));
   list.disabled=!history.length;
   show(history.find(m=>m.id===prefer)||history[0]);
-  list.onchange=()=>{status('');show(history.find(m=>m.id===list.value));};
+  list.onchange=()=>{
+    if(!discard()){list.value=selected.id;return;}
+    status('');show(history.find(m=>m.id===list.value));
+  };
+  displayResume(resume);
+}
+function displayResume(resume){
   if(resumeUrl)URL.revokeObjectURL(resumeUrl);
   $('resume-actions').hidden=!resume;
   $('resume-view').removeAttribute('href');
@@ -86,9 +94,12 @@ export async function openNotebook(prefer){
   panel.scrollTop=0;
   try{await refresh(prefer);}catch{fail();}
 }
-$('notes-close').onclick=()=>panel.close();
+$('notes-close').onclick=()=>{if(discard())panel.close();};
+panel.oncancel=e=>{if(!discard())e.preventDefault();};
 panel.onclose=()=>{version++;show(null);status('');};
 $('notes-new').onclick=async()=>{
+  if(!discard())return;
+  status('');
   const entry={date:Date.now(),id:crypto.randomUUID(),lines:[]};
   try{await query('meetings','put',entry);await refresh(entry.id);$('notes-summary').focus();}catch{fail();}
 };
@@ -99,19 +110,22 @@ $('resume-file').onchange=async e=>{
     if(file.type!=='application/pdf'||file.size>8388608||await file.slice(0,5).text()!=='%PDF-'){
       status('Choose a PDF up to 8 MB.');return;
     }
-    await query('profile','put',file,'resume');await refresh(selected?.id);status('Résumé saved on this device.');
+    await query('profile','put',file,'resume');displayResume(file);status('Résumé saved on this device.');
   }catch{fail();}
 };
 $('resume-remove').onclick=async()=>{
   if(!confirm('Remove your résumé from this browser?'))return;
-  try{await query('profile','delete','resume');await refresh(selected?.id);status('Résumé removed.');}catch{fail();}
+  try{await query('profile','delete','resume');displayResume(null);status('Résumé removed.');}catch{fail();}
 };
 $('notes-delete').onclick=async()=>{
   if(!selected||!confirm('Delete this transcript and its contacts from this browser?'))return;
   try{await query('meetings','delete',selected.id);await refresh();status('Meeting deleted.');}catch{fail();}
 };
-$('notes-ok').onchange=contacts;
-for(const k of fields)$('notes-'+k).oninput=clearDraft;
+$('notes-ok').onchange=()=>{contacts();changed();};
+for(const k of fields)$('notes-'+k).oninput=()=>{
+  changed();
+  if(['role','points','company'].includes(k))clearDraft();
+};
 $('notes-store').onclick=()=>save(false);
 $('notes-save').onclick=()=>save(true);
 async function save(draft){
@@ -122,6 +136,8 @@ async function save(draft){
     await query('meetings','put',m);
     if(selected?.id!==m.id)return;
     Object.assign(selected,m);
+    dirty=fields.some(k=>$('notes-'+k).value.trim()!==m[k]);
+    if(dirty){changed();return;}
     list.selectedOptions[0].textContent=title(m);
     if(!draft){status('Notes saved on this device.');return;}
     const topic=m.role?'the '+m.role+' role':'the opportunity';
@@ -139,9 +155,11 @@ $('notes-copy').onclick=async()=>{
 export function notebook(){
   const entry={date:Date.now(),id:crypto.randomUUID(),lines:[]};
   const seen=new Set();
-  let chain=Promise.resolve(),saved=false;
+  let chain=Promise.resolve(),saved=false,queued=false;
   function persist(){
-    chain=chain.then(()=>query('meetings','put',entry)).then(()=>{saved=true;}).catch(()=>{
+    if(queued)return;
+    queued=true;
+    chain=chain.then(()=>{queued=false;return query('meetings','put',entry);}).then(()=>{saved=true;}).catch(()=>{
       saved=false;fail();$('realtime-retention').textContent='Unable to save. Check local storage.';
     });
   }
