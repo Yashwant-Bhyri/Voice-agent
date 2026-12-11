@@ -1,5 +1,5 @@
 // Private to this browser profile. No network, invites, credentials or recorded voices.
-import {recap} from './buddy.mjs';
+import {recap} from './buddy.mjs?v=16';
 const $=id=>document.getElementById(id);
 const status=text=>$('notes-status').textContent=text;
 let database,selected,resumeUrl,version=0,dirty=false;
@@ -26,10 +26,10 @@ async function query(store,action,...args){
     tx.onabort=()=>reject(tx.error);
   });
 }
-const fields=['company','role','points','privateNotes','summary','wechat','email'];
+const fields=['company','role','points','privateNotes','summary','wechat','email','phone'];
 const list=$('notes-list');
 function contacts(){
-  for(const k of ['wechat','email']){
+  for(const k of ['wechat','email','phone']){
     const field=$('notes-'+k);
     field.disabled=!$('notes-ok').checked;
     if(field.disabled)field.value='';
@@ -45,7 +45,7 @@ function show(m){
   $('notes-detail').hidden=!m;
   $('notes-history').replaceChildren();
   for(const k of fields)$('notes-'+k).value=m?.[k]||'';
-  $('notes-ok').checked=!!(m?.email||m?.wechat);contacts();
+  $('notes-ok').checked=!!(m?.email||m?.wechat||m?.phone);contacts();
   if(!m)return;
   list.value=m.id;
   $('notes-summary').value=m.summary??recap(m.lines);
@@ -53,7 +53,7 @@ function show(m){
   for(const row of m.lines){
     const p=document.createElement('p');
     const label=document.createElement('strong');
-    label.textContent=(row.source==='en'?'You':'HR')+(row.kind==='source'?' · Original':' · Interpretation');
+    label.textContent=(row.source==='en'?'You':'HR')+(row.kind==='message'?' · Message':row.kind==='source'?' · Original':' · Interpretation');
     p.append(label,document.createTextNode(row.text));
     p.dataset.peer=String(row.source==='zh');
     $('notes-history').append(p);
@@ -103,7 +103,7 @@ $('notes-new').onclick=async()=>{
   const entry={date:Date.now(),id:crypto.randomUUID(),lines:[]};
   try{await query('meetings','put',entry);await refresh(entry.id);$('notes-summary').focus();}catch{fail();}
 };
-$('resume-file').onchange=async e=>{
+$('notes-pdf').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   e.target.value='';
   try{
@@ -168,7 +168,7 @@ export function notebook(){
       const key=row.kind+row.turnId+row.source;
       if(!row.final||seen.has(key))return;
       seen.add(key);
-      entry.lines.push({source:row.source,kind:row.kind,text:row.text});
+      entry.lines.push({source:row.source,kind:row.turnId.startsWith('msg.')?'message':row.kind,text:row.text});
       persist();
     },
     note(text){entry.privateNotes=text;persist();},

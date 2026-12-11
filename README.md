@@ -1,13 +1,19 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=15#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=16#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
 1. The English speaker selects **Host**, chooses an interpreter in the meeting lobby and taps **New meeting**.
 2. The Mandarin speaker scans the QR in the phone camera and taps **加入会议**. Alternatively, open the same page, select **Join** and enter the 20-character invitation. The first guest claims the seat. Invitations expire after three minutes.
 3. Both use earbuds for Full duplex (the default on Omni), consent and tap **Connect / 连接**. Allow microphone access when prompted. Speak in short sentences and pause. With Full duplex on you can interrupt while hearing the other voice. Incoming Qwen audio gets softer during local speech. If either phone echoes, turn Full duplex off before connecting to pause its microphone during playback.
-4. **Leave / 离开** closes both streams. Rooms end after 25 minutes. If a device loses connection, start a fresh room. Confirm names and numbers with the speaker.
+4. **Leave / 离开** closes both streams. Live rooms have no fixed timer. End the meeting explicitly to stop billable streaming. Provider errors, quota exhaustion, disconnects and restarts can still interrupt calls. If a device loses connection, start a fresh room. Confirm names and numbers with the speaker.
+
+### In-meeting messages
+
+Refresh both phones. In the host lobby open **My introduction** and choose a private JSON file containing an array of three objects, each with English `en` and Mandarin `zh` strings, together under 600 characters per pair. The introduction stays in local storage for that browser and site until removed. Other users of the same profile can see it. Keep the file out of GitHub. The résumé PDF is separate and is never sent to a model.
+
+Tap a numbered part or a contact prompt to preview it. Edit it and tap **Send**. Each send is one message, including both languages when provided. Typed messages are displayed verbatim and silently. Cloudflare mode also offers **Translate & send** for short text up to 300 characters. Both participants must opt in to save finalized captions and messages in the host’s notebook. The live view shows the latest 40 rows. Open **Review meeting summary → Full transcript** after leaving. Ask permission before recording contact details.
 
 **Check both directions** verifies 150 numbered synthetic audio frames each way through separate WebSockets. Each side sends 125 frames together to simulate delayed delivery, then 25 at normal speed. The check verifies the contents, order and destination. It never records, calls a model or plays sound. It only tests the connection on the device running the check.
 

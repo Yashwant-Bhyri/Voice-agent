@@ -209,6 +209,7 @@ export function createRealtimeClient({
   let socket, context, player, stream, input, capture, sink, echoTimer, readyTimer, sessionTimer;
   let requested, up, muted, listening, playbackPaused, forwardGate, epoch;
   let phase = 'idle', mode = null;
+  let messages=false;
   let speaking=false, watchdog, duckTimer, voicedFrames=0, softened=false;
   // Use local PCM before the network round-trip. Never stop the opposite
   // stream or discard its captions when a participant talks over playback.
@@ -305,8 +306,9 @@ export function createRealtimeClient({
       finish('relay_audio_format_invalid'); return;
     }
     mode = data.mode;
-    const seconds=Number.isInteger(data.seconds)&&data.seconds>0?Math.min(1500,data.seconds):1500;
-    sessionTimer=setTimeout(()=>finish('session_expired',{signal:true}),seconds*1000+1500);
+    messages=data.messages===true;
+    if(Number.isInteger(data.seconds)&&data.seconds>0)
+      sessionTimer=setTimeout(()=>finish('session_expired',{signal:true}),data.seconds*1000+1500);
     notify(onStorageConsent,saveCaptions===true&&data.saveCaptions===true&&auth.role==='en');
     up = true;
     if(textOnly && mode==='cloud'){clearTimeout(readyTimer);say({type:'mic_ready'});transition('live');return;}
@@ -456,7 +458,7 @@ export function createRealtimeClient({
       socket.binaryType = 'arraybuffer';
       socket.addEventListener('open',() => {
         if (closed) return;
-        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true,...(auth.mode?{mode:auth.mode,textOnly,saveCaptions}:{})})) {
+        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true,...(auth.mode?{mode:auth.mode,textOnly,saveCaptions,messages:true}:{})})) {
           finish('relay_disconnected');return;
         }
         transition('waiting_for_peer');
@@ -493,5 +495,9 @@ export function createRealtimeClient({
 
   function setSpeaking(value) { speaking=value;updateGate(); }
   function sendText(text) {return up && mode==='cloud' && say({type:'text',text});}
-  return Object.freeze({start,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
+  function sendMessage(text){
+    return !closed && up && messages && typeof text==='string' && text.length<=600 &&
+      !!text.trim() && say({type:'message',text});
+  }
+  return Object.freeze({start,sendMessage,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
 }

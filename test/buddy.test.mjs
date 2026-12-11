@@ -60,3 +60,11 @@ test('notebook persists only final captions once and keeps private notes out of 
   assert.deepEqual(other.lines,[]);
   assert.equal(second.summary(),'');
 });
+
+test('private cues require three complete bilingual pairs fitting the composer',async()=>{
+  const {parseCues}=await import('../docs/cues.mjs');
+  const parts=Array(3).fill({en:' Hello ',zh:'你好'});
+  assert.deepEqual(parseCues(JSON.stringify(parts))[1],['Part 2','Hello','你好']);
+  for(const value of [null,[],parts.slice(1),[...parts,null],parts.map(()=>({en:'Hello'})),parts.map(()=>({en:'a'.repeat(599),zh:'好'}))])
+    assert.throws(()=>parseCues(JSON.stringify(value)));
+});

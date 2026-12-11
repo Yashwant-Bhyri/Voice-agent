@@ -1,7 +1,8 @@
-import {notebook,openNotebook} from './notebook.mjs?v=11';
-import {meetingTones} from './buddy.mjs';
+import {setupCues} from "./cues.mjs";
+import {notebook,openNotebook} from './notebook.mjs?v=16';
+import {meetingTones} from './buddy.mjs?v=16';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=15';
+import * as lib from './realtime-client.mjs?v=16';
 import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -13,6 +14,7 @@ const routes=local?[location.origin]:location.origin===base?[base,bridge]:[bridg
 let origin=routes[0], probing, replayText='';
 const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
 let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
+setupCues($);
 const rows=new Map();
 let book=null,saveLine=false,pad=false,localClip,stopMicTest,reviewId,chimes=true;
 const tones=meetingTones();
@@ -167,7 +169,7 @@ const errors={
   quota:'Daily limit reached. 已达每日上限。',
   busy:'Service busy. Try again shortly. 请稍后重试。',
   peer_closed:'The other phone disconnected. 对方已断开。',
-  session_expired:'25 minutes elapsed. Start another room. 请重新创建房间。',
+  session_expired:'Session expired. Start another room. 请重新创建房间。',
 };
 function message(e){
   const recovery=/^recovery_(en|zh)_provider_([a-z0-9_]+)$/.exec(e?.code);
@@ -232,8 +234,6 @@ function startClock(){
   const start=Date.now();
   const tick=()=>{
     const t=Math.floor((Date.now()-start)/1000);
-    $('length').textContent=t>=1380?Math.max(0,1500-t)+'s left · 剩余时间':'25 min per call';
-    $('length').dataset.warn=String(t>=1380);
     $('clock').textContent=[Math.floor(t/60),t%60].map(x=>String(x).padStart(2,'0')).join(':');
   };
   tick();timer=setInterval(tick,1000);
@@ -295,7 +295,12 @@ function update(){
   show('mute',active&&!$('keyboard').checked);
   show('cc',active);show('sound',active);show('clock',active);
   show('dialogue',active&&cc&&!pad);show('replay',!!replayText&&sound);
-  show('form',active&&mode==='cloud');
+  show('profile',!guest&&!member);
+  show('form',active&&!pad);
+  show('hint',active&&!pad);
+  show('cues',active&&!guest&&!pad);
+  show('translate',active&&!pad&&mode==='cloud');
+  $('send').textContent=guest?'发送':'Send';
   show('invitation',member?.role==='en'&&!active);
   toggle('mute',muted,guest?(muted?'取消静音':'静音'):(muted?'Unmute':'Mute'));
   toggle('sound',sound,guest?(sound?'扬声器':'声音已关'):(sound?'Speaker':'Sound off'));
@@ -331,8 +336,9 @@ function reset(){
   show('checkstatus',false);
   const finished=book,at=epoch;
   book=null;pad=false;
+  $('text').rows=2;$('translate').disabled=false;
   $('jot').value=$('highlights').textContent=$('expected').value='';
-  $('length').textContent='25 min per call';$('length').dataset.warn='false';
+  $('length').textContent='No time limit · 不限时';$('length').dataset.warn='false';
   if(finished)finished.finish().then(id=>{
     if(at!==epoch||member)return;
     reviewId=id;update();
@@ -374,7 +380,7 @@ async function setup(host){
     $('expected').value='';
     member=m;reviewId=null;clearTest();$('tests').open=false;
     $('headphones').checked=m.mode==='omni';
-    $('savehint').textContent=host?'Save captions & meeting summary if my guest agrees':'允许主持人在其设备保存双方字幕和会议摘要（可选）';
+    $('savehint').textContent=host?'Save both sides’ captions and messages if my guest agrees':'允许主持人在其设备保存双方字幕和消息（可选）';
     $('retention').textContent='';
     $('access').value='';
     if(host){
@@ -386,8 +392,8 @@ async function setup(host){
     const cloud=m.mode==='cloud';
     $('keyboard').parentElement.hidden=!cloud;
     $('disclosure').textContent=cloud?
-      'I agree to Cloudflare processing speech or text and sharing captions and translation with my partner. 我同意由 Cloudflare 处理语音或文字，并与对方共享字幕和译文。':
-      'I agree to stream via Cloudflare to Alibaba and share captions and translation. 我同意通过 Cloudflare 向阿里云发送语音，并与对方共享字幕和译文。';
+      'I agree to Cloudflare processing speech or text and sharing messages, captions and translation with my partner. 我同意由 Cloudflare 处理语音或文字，并与对方共享消息、字幕和译文。':
+      'I agree to stream via Cloudflare to Alibaba and share messages, captions and translation. 我同意通过 Cloudflare 向阿里云发送语音，并与对方共享消息、字幕和译文。';
     status(names[m.mode]+(host?' · Scan within 3 min. Both tap Connect. 请扫码，双方点击连接。':' · 我说普通话。请同意后连接。'));
     $('sheet').scrollTop=0;
   }catch(e){if(mine===epoch)problem(e);}
@@ -420,16 +426,19 @@ function caption(f){
     book.caption(f);
     if(pad&&f.final)$('highlights').textContent=book.summary();
   }
+  const message=f.turnId.startsWith('msg.');
+  if(message&&!cc&&!pad){cc=true;update();}
   const key=f.source+f.kind+f.turnId;
   let p=rows.get(key);
   if(!p){
     if(rows.size>=40){const [id,first]=rows.entries().next().value;rows.delete(id);first.remove();}
     p=document.createElement('p');rows.set(key,p);$('caption').append(p);
   }
-  p.dataset.peer=String(f.source!==member.role);p.dataset.kind=f.kind;
+  p.dataset.peer=String(f.source!==member.role);p.dataset.kind=message?'message':f.kind;
   p.lang=(f.kind==='source')===(f.source==='zh')?'zh-Hans':'en';
   const who=f.source===member.role?(member.role==='zh'?'你':'You'):(f.source==='zh'?'普通话':'English');
   p.dataset.label=who+' · '+(f.kind==='translation'?(member.role==='zh'?'译文':'Translation'):(member.role==='zh'?'原文':'Original'));
+  if(message)p.dataset.label=who+' · '+(member.role==='zh'?'消息':'Message');
   p.textContent=f.text;
   $('caption').scrollTop=$('caption').scrollHeight;
   if(member.mode==='cloud'&&f.final&&f.kind==='translation'&&f.source!==member.role)speak(f.text);
@@ -448,6 +457,7 @@ function start(){
     onStorageConsent:allowed=>{
       if(mine!==epoch)return;
       if(allowed){saveLine=true;book=notebook();}
+      messageHint();
       startClock();
       const duplex=$('headphones').checked&&!textOnly;
       $('retention').textContent=member.role==='en'?
@@ -507,13 +517,30 @@ $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(invite);status('Invite copied · 邀请已复制');}
   catch{status('Scan the QR or use the code. 请扫码或输入代码。');}
 };
-$('form').onsubmit=e=>{
-  e.preventDefault();
-  if(!$('send').disabled&&$('text').value.trim()&&client?.sendText($('text').value.trim())){
-    $('text').value='';$('send').disabled=true;
-    setTimeout(()=>$('send').disabled=false,1100);
-  }
+function messageHint(){
+  $('hint').textContent=member?.role==='zh'?'消息按原文发送。':'Send shares the exact text. Tap a cue to preview.';
+}
+$('text').oninput=()=>{
+  const box=$('text');
+  box.rows=box.value.length>90||box.value.includes('\n')?6:2;
+  messageHint();
 };
+function sendDraft(translate){
+  const box=$('text'),text=box.value.trim();
+  if(!text)return;
+  if(translate&&text.length>300){$('hint').textContent='300 characters max · 最多 300 字';return;}
+  if(!(translate?client?.sendText(text):client?.sendMessage(text))){
+    $('hint').textContent='Unsent. Both phones need v16. · 未发送，请双方更新版本。';return;
+  }
+  if(translate){
+    const at=epoch;
+    $('translate').disabled=true;
+    setTimeout(()=>{if(epoch===at)$('translate').disabled=false;},1100);
+  }
+  box.value='';box.rows=2;cc=true;update();messageHint();
+}
+$('translate').onclick=()=>sendDraft(true);
+$('form').onsubmit=e=>{e.preventDefault();sendDraft(false);};
 async function testConnection(sample,probe=false,quick=false){
   if(busy||member)return;
   const mine=++epoch,mode=$('engine').value;

@@ -1,10 +1,16 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=15#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=16#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v15
+## Current status · v16
+
+The relay reports meetingSeconds 0 for open-ended meetings. The 30-second diagnostic and join/setup timeouts remain. Keep both screens awake and press Leave to stop billing. Real provider, network and quota failures can still end a call. Refresh both phones for message support. See README for three private cues, direct messages and transcript retention. No personal cue file or résumé is bundled.
+
+49 Node tests passed. Two isolated mobile Chromium sessions with simulated Omni sockets and microphones sent six interleaved messages and checked order on both screens and in the saved notebook. Still verify real phones, provider audio and long-call behavior. No new authenticated provider test.
+
+## Previous status · v15
 
 On v14, a provider close or session.finished on either socket terminated both participants. The specific cause of the reported close is unknown. v15 retries the affected upstream only, at most twice per direction over the whole meeting. Check qwenRetries in /rt/health. Both screens now show the affected direction and when to repeat speech. The other direction can continue. Reconnection starts fresh provider context, preserves the same room deadline, and never replays audio. A failed replacement or explicit rejection can still end the call. The existing credentials and model selection are unchanged.
 
@@ -42,7 +48,7 @@ The current status above supersedes outstanding checks in these release notes.
 
 ### Meeting Buddy release · v10
 
-- Worker and client now allow 25 minutes from readiness. The invitation, relay test and host-code cooldown retain independent deadlines. Check the final two-minute reminder, notification bell, both devices and long-call behavior in the field. Actual provider limits and network conditions may shorten a meeting.
+- Before v16 the Worker and client allowed 25 minutes from readiness. The invitation, relay test and host-code cooldown retain independent deadlines. Check the final two-minute reminder, notification bell, both devices and long-call behavior in the field. Actual provider limits and network conditions may shorten a meeting.
 - The former provider_unavailable message hid the failure stage. The Beijing console displayed a ws- host. Never substitute a prefix or assume the saved secret is wrong. Run Audio & connection tests → Check Qwen connection with the private host code. The optional comparison field accepts the Beijing API Host or Base URL. A mismatch exits before a provider call. A successful check proves session.updated for one direction, not speech or duplex. Report only the sanitized result. The real provider diagnosis, audio test and two-phone run are still outstanding at this checkpoint.
 - docs/buddy.mjs handles local summaries and chimes. docs/notebook.mjs reuses the existing IndexedDB. Private notes work independently. Only both-party consent turns on saved captions. Summaries use direct excerpts. No auto-send. Test permission combinations and review the saved notes on the original browser.
 

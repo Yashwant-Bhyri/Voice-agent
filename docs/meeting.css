@@ -284,3 +284,24 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 #realtime-sheet #realtime-checkstatus {background:#193835;color:#b8f2df;border-radius:12px;padding:12px;margin:0 0 12px}
 #realtime-sheet #realtime-checkstatus[data-error=true] {color:#ffb7ad;background:#e9676715}
 #realtime-sheet #realtime-checkhint {font-size:.79rem}
+
+#realtime-cues {display:flex;flex-wrap:wrap;gap:6px}
+#realtime-sheet #realtime-cues button {font-size:.86rem;min-height:38px;padding:6px 12px;border:1px solid #47546d;border-radius:22px;background:#263046;color:#dfe9ff;width:auto}
+#realtime-sheet #realtime-cues button:active {background:#376cfc}
+#realtime-sheet #realtime-text {flex:1;min-width:0;font-size:16px;line-height:1.4;resize:vertical;max-height:28dvh}
+#realtime-sheet #realtime-send {align-self:flex-end;width:auto;min-height:46px}
+#realtime-sheet #realtime-caption p[data-kind=message],#notes-history p {white-space:pre-wrap;overflow-wrap:anywhere}
+#realtime-sheet #realtime-hint {font-size:.8rem;color:#bdc9de;margin:0}
+#realtime-sheet #realtime-profile {overflow-wrap:anywhere}
+@media(max-width:760px){
+  #realtime-sheet[data-stage=active] .meet-stage {position:sticky;top:0;z-index:3;background:#101522;padding:6px 0}
+  #realtime-sheet[data-stage=active] .person {min-height:60px;border-radius:14px}
+  #realtime-sheet[data-stage=active] .identity {left:10px;bottom:10px}
+  #realtime-sheet[data-stage=active] :is(.avatar,.meet-line) {display:none}
+  #realtime-sheet[data-stage=active] .meter {right:5px;top:18px;transform:scale(.7);transform-origin:right}
+  #realtime-sheet[data-stage=active] .meet-layout {padding-block:4px;gap:6px}
+  #realtime-sheet[data-stage=active] #realtime-caption {max-height:calc(100dvh - 565px)}
+}
+@media(max-height:500px){
+  #realtime-sheet[data-stage=active] .meet-stage {position:static}
+}

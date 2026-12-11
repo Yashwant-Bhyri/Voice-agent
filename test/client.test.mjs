@@ -378,3 +378,20 @@ test('only local recovery gates the mic, preserving playback, consent, mute and 
     assert.equal(events.length,6);
   }finally{client.stop();}
 });
+
+test('Omni chat and heartbeat survive an hour without a meeting deadline',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {client,errors}=harness({member:{...member,mode:'omni'}});
+  await client.start();
+  const ws=FakeSocket.instances.at(-1);ws.open();
+  assert.equal(client.sendMessage('before ready'),false);
+  ws.receive({...ready,mode:'omni',seconds:0,messages:true});
+  await quiet();
+  for(let i=0;i<360;i++){t.mock.timers.tick(10000);ws.receive({type:'ping'});}
+  assert.deepEqual(errors,[]);
+  assert.equal(client.sendMessage('你好'),true);
+  assert.deepEqual(ws.sent.at(-1),{type:'message',text:'你好'});
+  assert.equal(client.sendMessage('a'.repeat(601)),false);
+  client.stop();
+  assert.equal(client.sendMessage('after leave'),false);
+});

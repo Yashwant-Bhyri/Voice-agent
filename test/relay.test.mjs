@@ -218,14 +218,15 @@ test('eight mixed characters work from the meeting client to a Qwen room, seven 
   }finally{for(const room of hub.rooms.values())room.end();}
 });
 
-test('both seats get a 25-minute deadline and the free relay test remains 30 seconds',()=>{
+test('live rooms have no deadline and the free relay test remains 30 seconds',()=>{
   for(const mode of ['cloud','check']){
     const {a,b,connect,room}=pair(mode);
     const left=connect(a),right=connect(b);
     try{
-      const seconds=mode==='cloud'?1500:30;
+      const seconds=mode==='cloud'?0:30;
       for(const ws of [left,right])assert.equal(ws.sent.find(p=>p.type==='ready').seconds,seconds);
-      assert.ok(Math.abs(room.expires-Date.now()-seconds*1000)<1000);
+      if(seconds)assert.ok(Math.abs(room.expires-Date.now()-seconds*1000)<1000);
+      else assert.equal(room.expires,Infinity);
     }finally{room.end();}
   }
 });
@@ -587,4 +588,20 @@ test('standalone Qwen connection check reports a closed socket once without reco
   ws.close();
   assert.equal(await check,'provider_closed');
   assert.equal(request.mock.callCount(),1);
+});
+
+test('rapid cues and replies are separate ordered messages on both phones',()=>{
+  const {a,b,connect,room}=pair('cloud');
+  const left=connect({...a,messages:true}),right=connect({...b,messages:true});
+  try{
+    const lines=['First\n第一','custom','谢谢','custom','Last\n最后'];
+    lines.forEach((text,i)=>(i===2?right:left).message({type:'message',text}));
+    const transcript=ws=>ws.sent.filter(row=>row.type==='transcript');
+    const rows=transcript(left);
+    assert.deepEqual(rows,transcript(right));
+    assert.deepEqual(rows.map(row=>row.text),lines);
+    assert.deepEqual(rows.map(row=>row.source),['en','en','zh','en','en']);
+    assert.equal(new Set(rows.map(row=>row.turnId)).size,5);
+    assert.ok(rows.every(row=>row.final&&row.turnId.startsWith('msg.')));
+  }finally{room.end();}
 });

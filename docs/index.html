@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=15" type="module"></script>
+  <script src="./meeting.mjs?v=16" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
-  <link rel="stylesheet" href="./meeting.css?v=12">
+  <link rel="stylesheet" href="./meeting.css?v=16">
   <script src="./app.js?v=4" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -330,7 +330,7 @@
             <div class="identity"><b>普通话 <small id="realtime-zh-self" hidden>· 你</small></b><span id="realtime-zh-state">Guest</span></div>
           </article>
         </div>
-        <div class="meet-line"><span id="realtime-model">Two participants</span><span id="realtime-length">25 min per call</span></div>
+        <div class="meet-line"><span id="realtime-model">Two participants</span><span id="realtime-length">No time limit · 不限时</span></div>
       </section>
       <section class="meet-panel">
         <button id="realtime-review" class="secondary" hidden>Review meeting summary →</button>
@@ -376,6 +376,14 @@
               <button id="realtime-join" class="primary">Join meeting · 加入会议</button>
             </div>
           </section>
+          <details id="realtime-profile">
+            <summary>My introduction · 我的介绍</summary>
+            <label>Load three bilingual cues on this device
+              <input type="file" id="realtime-import" accept=".json,application/json">
+            </label>
+            <p id="realtime-import-status" role="status"></p>
+            <button type="button" id="realtime-forget" hidden>Remove introduction</button>
+          </details>
           <button id="realtime-library" class="library-link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18m3-13h5m-5 4h4M3 8h3m-3 8h3"/></svg>Notes, summaries &amp; résumé<span>›</span></button>
           <details id="realtime-tests">
             <summary>Audio &amp; connection tests</summary>
@@ -422,8 +430,11 @@
             <textarea rows="5" id="realtime-jot" maxlength="6000" placeholder="Key details, questions, next steps…"></textarea>
             <p id="realtime-highlights"></p>
           </div>
+          <button id="realtime-translate" type="button" hidden>Translate &amp; send · 翻译并发送</button>
+          <div id="realtime-cues" hidden></div>
+          <p id="realtime-hint" role="status" hidden></p>
           <form id="realtime-form" hidden>
-            <input id="realtime-text" maxlength="300" placeholder="Type here · 输入文字" aria-label="Message" autocomplete="off" required>
+            <textarea id="realtime-text" rows="2" maxlength="600" placeholder="Message · 输入消息" aria-label="Message" autocomplete="off" required></textarea>
             <button class="primary" id="realtime-send">Send</button>
           </form>
         </section>
@@ -440,8 +451,8 @@
       <div class="buddy-head"><h3 id="buddy-heading">Meeting notebook</h3><button id="notes-close" aria-label="Close notebook">×</button></div>
             <div class="stack">
               <p>Private to this browser. Anyone using this profile may see saved items. Clearing site data removes them.</p>
-              <label for="resume-file">Résumé · PDF up to 8 MB</label>
-              <input type="file" id="resume-file" accept="application/pdf,.pdf">
+              <label for="notes-pdf">Résumé · PDF up to 8 MB</label>
+              <input type="file" id="notes-pdf" accept="application/pdf,.pdf">
               <div id="resume-actions" hidden><a id="resume-view" target="_blank" rel="noopener">View résumé</a><button id="resume-remove" class="secondary">Remove résumé</button></div>
               <div class="buddy-head"><label for="notes-list">Saved meetings</label><button class="secondary" id="notes-new">+ New note</button></div>
               <select id="notes-list"></select>
@@ -455,7 +466,8 @@
                 <label>Role <input id="notes-role" maxlength="140"></label>
                 <label><input id="notes-ok" type="checkbox"> I have permission to save their contact details.</label>
                 <label>Email <input id="notes-email" type="email" maxlength="160" autocomplete="off" disabled></label>
-                <label>WeChat ID <input id="notes-wechat" maxlength="80" autocomplete="off" disabled></label>
+                <label>Phone <input id="notes-phone" type="tel" maxlength="50" autocomplete="off" disabled></label>
+              <label>WeChat ID <input id="notes-wechat" maxlength="80" autocomplete="off" disabled></label>
                 <label>Confirmed points to include in the email <textarea id="notes-points" rows="3" maxlength="1500"></textarea></label>
                 <button id="notes-store" class="secondary">Save notes</button>
                 <button id="notes-save" class="primary">Save &amp; draft follow-up</button>

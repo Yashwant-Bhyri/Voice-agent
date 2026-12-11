@@ -42,7 +42,7 @@ export default {
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:1500,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:0,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -106,11 +106,12 @@ export class Room {
     }
     if(!this.seats.en.ready||!this.seats.zh?.ready)return;
     this.active=true;
-    const seconds=this.mode==='check'?30:1500;
-    this.deadline(seconds*1000,'session_expired');
+    const seconds=this.mode==='check'?30:0;
+    if(seconds)this.deadline(seconds*1000,'session_expired');
+    else {clearTimeout(this.timer);this.expires=Infinity;}
     for(const p of Object.values(this.seats)){
       p.seen=Date.now();
-      send(p.ws,{type:'ready',role:p.role,mode:this.mode,saveCaptions:!!(this.seats.en.save&&this.seats.zh.save),audioMode:'pcm16',inputRate:16000,outputRate:24000,seconds});
+      send(p.ws,{type:'ready',role:p.role,mode:this.mode,messages:!!(this.seats.en.messages&&this.seats.zh.messages),saveCaptions:!!(this.seats.en.save&&this.seats.zh.save),audioMode:'pcm16',inputRate:16000,outputRate:24000,seconds});
     }
     this.heartbeat=setInterval(()=>{
       if(Object.values(this.seats).some(p=>Date.now()-p.seen>35000))this.end('peer_closed');
@@ -188,7 +189,7 @@ export class Room {
       }
       s.push(data);return;
     }
-    if(typeof data!=='string'||data.length>1024)return this.end('invalid_control');
+    if(typeof data!=='string'||data.length>4096)return this.end('invalid_control');
     const m=JSON.parse(data);
     if(m.type==='stop')this.end();
     else if(m.type==='pong')return;
@@ -198,6 +199,11 @@ export class Room {
       if(s.muted===m.muted)return;
       s.muted=m.muted;if(s.muted)s.flush?.();
       this.presence(s,s.muted?'muted':'listening');
+    }else if(m.type==='message'&&this.active&&this.mode!=='check'&&
+      this.seats.en.messages&&this.seats.zh.messages&&typeof m.text==='string'&&
+      m.text.trim()&&m.text.length<=600){
+      this.presence(s,'writing');
+      this.caption(s.role,'source',m.text.trim(),'msg.'+crypto.randomUUID(),true);
     }else if(m.type==='text'&&this.active&&s.text&&typeof m.text==='string'&&m.text.trim()&&m.text.length<=300){
       if(now-(s.lastText||0)<900)return;
       s.lastText=now; this.presence(s,'writing');s.text(m.text.trim());
@@ -291,7 +297,7 @@ export class FairHub {
         if(m.type!=='hello'||m.consent!==true||!r||r.started||r.expires<=Date.now()||m.mode!==r.mode)throw Error();
         s=Object.values(r.seats).find(p=>equal(m.token,p.token));
         if(!s||s.ws)throw Error();
-        clearTimeout(timeout);room=r;s.ws=ws;s.save=m.saveCaptions===true;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
+        clearTimeout(timeout);room=r;s.ws=ws;s.messages=m.messages===true;s.save=m.saveCaptions===true;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
         room.broadcast({type:'peer',ready:false});
         if(r.mode!=='check')for(const p of Object.values(r.seats))if(p.ws)r.presence(p,'joined');
         void room.start();

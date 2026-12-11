@@ -4,7 +4,7 @@ const topic=/\b(?:team|role|hiring|position|experience|engineer\w*|skills?|proje
 export function recap(lines=[]){
   const seen=new Set(),picks=[];
   for(const {source,kind,text} of lines){
-    if(kind!==(source==='en'?'source':'translation'))continue;
+    if(kind!=='message'&&kind!==(source==='en'?'source':'translation'))continue;
     const value=text?.trim();
     if(!value||seen.has(source+value))continue;
     seen.add(source+value);
