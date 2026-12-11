@@ -2,12 +2,12 @@ import makeQr from './qrcode-lib.mjs';
 import * as lib from './realtime-client.mjs';
 import {checkRelay} from './check.mjs';
 const $=id=>document.getElementById('realtime-'+id);
-const show=(id,visible)=>$(id).hidden=!visible;
+const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
 const status=(text,error=false)=>{ $('status').textContent=text;$('status').dataset.error=String(error); };
 const base=document.querySelector('meta[name="fair-relay-origin"]').content;
 const bridge='https://fair-voice-bridge.pages.dev';
 const local=['localhost','127.0.0.1'].includes(location.hostname);
-const routes=local?[location.origin]:location.origin===bridge?[bridge,base]:[base,bridge];
+const routes=local?[location.origin]:location.origin===base?[base,bridge]:[bridge,base];
 let origin=routes[0], probing, replayText='';
 const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
 let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
@@ -58,8 +58,9 @@ function update(){
   const ok=paid?health.qwen:health.cloud;
   show('private',paid&&ok);
   $('create').disabled=busy||!ok;
-  $('sample').disabled=$('join').disabled=$('check').disabled=busy;
+  for(const id of ['join','check','sample'])if($(id))$(id).disabled=busy;
   $('engine').disabled=busy;
+  $('code').disabled=busy;
   $('start').disabled=!member||!$('consent').checked||!!client;
   show('setup',!member);show('controls',!!member);
   show('choices',!client);
@@ -95,7 +96,7 @@ function reset(){
   old?.stop();
   if(voiceCount)window.speechSynthesis?.cancel();
   voiceCount=0;replayText='';show('replay',false);
-  $('alternate').href=bridge+'/#talk';
+  if($('alternate'))$('alternate').href=bridge+'/#talk';
   $('access').value=$('text').value=$('code').value='';
   $('headphones').checked=$('keyboard').checked=$('consent').checked=false;
   $('qr').replaceChildren();$('caption').replaceChildren();rows.clear();
@@ -115,7 +116,9 @@ async function setup(host){
     member=m;
     $('access').value='';
     if(host){
-      invite=lib.realtimeInvite(location.href,m.code);
+      // Prefer an invite on the reachable endpoint, including when the host
+      // used a cache-busted GitHub Pages URL.
+      invite=lib.realtimeInvite(origin,m.code);
       renderQr(invite);$('number').textContent=m.code;
     }
     const cloud=m.mode==='cloud';
@@ -185,7 +188,15 @@ function start(){
   });
   update();void client.start();
 }
-$('replay').onclick=()=>{if(replayText)speak(replayText);};
+// An older cached shell can predate all realtime controls.
+if(!$('engine')||!$('form')){
+  const next=new URL(location.href);
+  if(next.searchParams.get('v')!=='4'){
+    next.searchParams.set('v','4');
+    location.replace(next.href);
+  }else status('Refresh to load the new app. 请刷新。',true);
+}else{
+if($('replay'))$('replay').onclick=()=>{if(replayText)speak(replayText);};
 $('engine').onchange=info;
 $('create').onclick=()=>setup(true);
 $('join').onclick=()=>setup(false);
@@ -204,7 +215,7 @@ $('form').onsubmit=e=>{
     setTimeout(()=>$('send').disabled=false,1100);
   }
 };
-$('sample').onclick=async()=>{
+if($('sample'))$('sample').onclick=async()=>{
   if(busy||member)return;
   const mine=++epoch;busy=true;update();status('Translating a synthetic English recording through Cloudflare. Mic off. 正在翻译示例，未开启麦克风。');
   try{
@@ -227,10 +238,11 @@ $('sheet').addEventListener('close',()=>{reset();info();});
 window.addEventListener('pagehide',reset);
 const code=lib.realtimeRoomFromInvite(location.href);
 if(code){
-  $('alternate').href=lib.realtimeInvite(bridge,code);
+  if($('alternate'))$('alternate').href=lib.realtimeInvite(bridge,code);
   $('code').value=code;show('host',false);
   history.replaceState(null,'',location.pathname+location.search);
   $('sheet').showModal();
 }else if(location.hash==='#talk')$('sheet').showModal();
 document.querySelectorAll('[data-sheet="realtime-sheet"]').forEach(b=>b.addEventListener('click',refresh));
 update();void refresh();
+}

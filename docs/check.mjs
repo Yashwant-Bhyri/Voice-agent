@@ -9,7 +9,7 @@ export async function checkRelay(origin) {
   try{
     await new Promise((resolve,reject)=>{
       let received=0;
-      const timer=setTimeout(()=>reject(Error()),12000);
+      const timer=setTimeout(()=>reject(Error()),20000);
       for(const [i,m] of [a,b].entries()){
         const url=new URL('/rt/ws',origin);
         url.protocol=url.protocol==='https:'?'wss:':'ws:';

@@ -42,7 +42,7 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=gl
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort',abort,{once:true});
-  const timer = setTimeout(abort,10000);
+  const timer = setTimeout(abort,18000);
   try {
     const headers = {'Content-Type':'application/json','Accept':'application/json'};
     if (mode) headers['X-Fair-Mode']=mode;

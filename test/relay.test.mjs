@@ -94,3 +94,19 @@ for(const mode of ['omni','translate'])test(mode+' waits for provider and routes
     assert.ok(room.closed);assert.doesNotMatch(JSON.stringify(en.ws.sent),/private/);
   }finally{room.end();}
 });
+test('free model reports a translated reply to each member and never publishes hidden reasoning',async()=>{
+  const ai={async run(model,opts){
+    assert.match(model,/qwen3\.8/);
+    return {choices:[{message:{content:'<think>private</think>我能发给您吗？'}}]};
+  }};
+  const {a,b,connect}=pair('cloud',ai);
+  const left=connect(a),right=connect(b);
+  try{
+    left.message({type:'text',text:'Can I send it to you?'});
+    await tick();
+    for(const ws of [left,right]){
+      assert.equal(ws.sent.at(-1).text,'我能发给您吗？');
+      assert.equal(ws.sent.at(-1).kind,'translation');
+    }
+  }finally{left.close();}
+});
