@@ -154,6 +154,21 @@ export class FairHub {
     this.sql.exec('CREATE TABLE IF NOT EXISTS usage (kind TEXT PRIMARY KEY, day INTEGER, count INTEGER)');
   }
   // Only aggregate counts survive a restart. No audio, credentials or transcripts.
+  // One host for the entire fair. All routes and both Alibaba modes share
+  // this cooldown, which survives reconnects, restarts and IP changes.
+  authorizeHost(input,now=Date.now()){
+    if(typeof input!=='string'||!/^[!-~]{8,128}$/.test(input)||/^sk-/i.test(input))return 'access_required';
+    const row=this.sql.exec("SELECT day, count FROM usage WHERE kind='host-failures'").toArray()[0];
+    const prior=row&&row.day>now?row.count:0;
+    if(prior>=5)return 'host_cooldown';
+    const secret=this.env.FAIR_ACCESS_CODE;
+    if(timingSafeEqual(Buffer.from(input.padEnd(128)),Buffer.from(secret.padEnd(128)))){
+      if(prior)this.sql.exec("DELETE FROM usage WHERE kind='host-failures'");
+      return null;
+    }
+    this.sql.exec("INSERT OR REPLACE INTO usage (kind, day, count) VALUES ('host-failures',?,?)",now+600000,prior+1);
+    return prior===4?'host_cooldown':'access_required';
+  }
   reserve(kind,max){
     const day=Math.floor(Date.now()/86400000);
     const row=this.sql.exec('SELECT count FROM usage WHERE kind=? AND day=?',kind,day).toArray()[0];
@@ -175,7 +190,8 @@ export class FairHub {
       const mode=req.headers.get('X-Fair-Mode');
       if(Object.hasOwn(MODELS,mode)){
         if(!configured(this.env))return fail('configuration',503);
-        if(!equal(req.headers.get('X-Fair-Access-Code'),this.env.FAIR_ACCESS_CODE))return fail('access_required',403);
+        const denial=this.authorizeHost(req.headers.get('X-Fair-Access-Code'));
+        if(denial)return fail(denial,denial==='host_cooldown'?429:403);
       }else if(mode!=='check'&&!(mode==='cloud'&&this.env.AI))return fail('configuration',503);
       if(this.rooms.size>=12||[...this.rooms.values()].filter(r=>r.mode===mode).length>=5)return fail('busy',429);
       const room=new Room(this,mode);

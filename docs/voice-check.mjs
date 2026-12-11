@@ -1,5 +1,5 @@
 // Fixed synthetic voice. ffmpeg -f lavfi -i "flite=text='We are hiring three engineers.':voice=slt" -ar 16000 -ac 1 -b:a 32k sample.mp3
-import {createRealtimeRoom,joinRealtimeRoom} from './realtime-client.mjs?v=7';
+import {createRealtimeRoom,joinRealtimeRoom} from './realtime-client.mjs?v=8';
 import {Pcm16Resampler} from './pcm-worklet.mjs';
 
 function framesFrom(samples,rate){

@@ -327,3 +327,15 @@ test('full duplex forwards speech while receiving audio and attenuates without d
     assert.ok(source.stopped);
   }finally{client.stop();}
 });
+
+test('host PIN is kept as a string, never included in links or sent with free mode',async()=>{
+  const headers=[];
+  const fetchImpl=async(url,opts)=>{headers.push(opts.headers);return Response.json(member);};
+  await assert.rejects(createRealtimeRoom(relay,{mode:'omni',accessCode:'012345',fetchImpl}));
+  assert.equal(headers.length,0);
+  await createRealtimeRoom(relay,{mode:'omni',accessCode:'01234567',fetchImpl});
+  await createRealtimeRoom(relay,{mode:'cloud',accessCode:'01234567',fetchImpl});
+  assert.equal(headers[0]['X-Fair-Access-Code'],'01234567');
+  assert.equal(headers[1]['X-Fair-Access-Code'],undefined);
+  assert.ok(!realtimeInvite(relay,member.code).includes('01234567'));
+});

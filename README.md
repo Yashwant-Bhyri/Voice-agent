@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=7#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=8#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -25,7 +25,7 @@ In the fair-interpreter Worker, open Settings → Runtime variables and secrets 
 | --- | --- |
 | DASHSCOPE_WORKSPACE_ID | Mainland China (Beijing) Model Studio workspace ID |
 | DASHSCOPE_API_KEY | Key for that workspace with the chosen model enabled |
-| FAIR_ACCESS_CODE | Separate random host password, 24–128 printable ASCII characters without spaces. We recommend 32 random letters and digits. Generate with a password manager or openssl rand -hex 24. |
+| FAIR_ACCESS_CODE | Separate random 8-digit PIN or longer password (8–128 printable ASCII characters without spaces). Never share this with attendees. |
 
 Choose Qwen 3.8 Omni Flash Realtime and click Check again, or reload. The lobby defaults to Omni once configured. The public /rt/health endpoint reports format and presence flags only. Enter only FAIR_ACCESS_CODE in the host field. Keep it private and separate from the 20-character guest invitation.
 
@@ -37,7 +37,7 @@ During a meeting the participant tiles indicate voice activity from mic frames. 
 
 The main branch serves docs/ as Worker assets and GitHub Pages. Cloudflare Builds runs `node --test test/*.test.mjs` before `npx wrangler deploy`. Use Node 22 or later. The production URL is set in docs/index.html and the Pages origin in worker.mjs. Use a separate test account for remote development. AI bindings can call real models during development.
 
-The Durable Object keeps rooms and short audio buffers in memory. Only daily usage counters go into SQLite. Deployments or restarts can interrupt active rooms. This is a small event service, limited to 12 rooms, including at most five per mode. Anyone with access to the public site can consume the limited fallback quota. The guest link is bearer access. Share it privately. Room tokens are sent inside TLS connections and never put into invite links. Transport is encrypted, but the relay and selected providers process content. Device speech services may process translated text. Download the phrase card before travel. Test both mobile networks at the venue.
+The Durable Object keeps rooms and short audio buffers in memory. SQLite holds daily usage counts and the host failure count and expiry. Five wrong host codes trigger a shared ten-minute cooldown on new Alibaba rooms. Existing rooms and Cloudflare AI stay available. Deployments or restarts can interrupt active rooms. This is a small event service, limited to 12 rooms, including at most five per mode. Anyone with access to the public site can consume the limited fallback quota. The guest link is bearer access. Share it privately. Room tokens are sent inside TLS connections and never put into invite links. Transport is encrypted, but the relay and selected providers process content. Device speech services may process translated text. Download the phrase card before travel. Test both mobile networks at the venue.
 
 **Test sample speech** streams a fixed synthetic voice through the Cloudflare translator and shows the transcript and Mandarin result. It uses the same quota as a conversation. No microphone is opened. The pages.dev address serves the same assets and uses a service binding to the production Worker. Both addresses reach the same rooms.
 

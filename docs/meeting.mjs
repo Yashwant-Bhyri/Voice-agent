@@ -1,6 +1,6 @@
 import {notebook} from './notebook.mjs';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=7';
+import * as lib from './realtime-client.mjs?v=8';
 import {checkRelay} from './check.mjs';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -92,8 +92,9 @@ const errors={
   provider_quota:'Check Alibaba balance, quota and rate limits.',
   realtime_audio_unavailable:'Open in Safari or Chrome and enable audio. 请允许音频权限。',
   configuration:'Provider unavailable. Choose Cloudflare AI. 请选择其他服务。',
+  host_cooldown:'Too many incorrect host codes. Try again in 10 minutes, or use free mode.',
   access_required:'Check the private host code. 请检查主持人代码。',
-  access_code_required:'Enter the separate 24–128 character host password from Cloudflare. No spaces or API keys.',
+  access_code_required:'Enter the 8-digit host PIN or longer password saved in Cloudflare. No spaces or API keys.',
   room_full:'This invite is already in use. 请创建新房间。',
   room_code_invalid:'Check the 20-character room code. 请检查房间代码。',
   room_unavailable:'Invite expired or invalid. 请重新扫码。',
@@ -194,7 +195,7 @@ function info(){
   const mode=$('engine').value;
   if($('code').value)status('请点击加入会议。 Tap Join meeting.');
   else if(mode==='cloud')status(health.cloud?'Speak naturally. You’ll hear a translation after each pause.':'Check your network or use the offline phrases.',!health.cloud);
-  else if(!health.qwen)status(health.hostEntered&&!health.settings?.host?'Replace FAIR_ACCESS_CODE with 32 random letters and digits, deploy, then check again.':'Finish setup below or choose Cloudflare AI for free.',true);
+  else if(!health.qwen)status(health.hostEntered&&!health.settings?.host?'Replace FAIR_ACCESS_CODE with 8 random digits, deploy, then check again.':'Finish setup below or choose Cloudflare AI for free.',true);
   else status(mode==='omni'?'Speak in English. HR hears polished Mandarin. You hear their reply in English, even if they interrupt. Alibaba charges apply.':'Continuous translation. Alibaba usage charges apply.');
   update();
 }
@@ -391,7 +392,7 @@ async function testConnection(sample){
     await probing;
     if(mine!==epoch)return;
     if(sample){
-      const {checkSpeech}=await import('./voice-check.mjs?v=7');
+      const {checkSpeech}=await import('./voice-check.mjs?v=8');
       if(mine!==epoch)return;
       const outcome=await checkSpeech(origin,{mode,accessCode:$('access').value.trim(),signal:checkController.signal});
       if(mine===epoch){
