@@ -13,7 +13,7 @@ Use an up-to-date Safari or Chrome with the screen awake. The separate practice 
 
 ## Engines
 
-- **Cloudflare AI** uses automatic phrase detection, Whisper Large v3 Turbo, M2M100 and the receiving browser's speech synthesis. Enable system voices in English and Mandarin. Some browsers require a tap for playback. Captions and typing work even without a voice. Choose Keyboard only on either phone to avoid microphone access. The app caps this shared public fallback at 240 attempts per UTC day. Other Workers share the account allowance. Keep the Free plan to avoid overages.
+- **Cloudflare AI** uses automatic phrase detection, Whisper Large v3 Turbo, Qwen3 30B (M2M100 backup) and the receiving browser's speech synthesis. Enable system voices in English and Mandarin. Some browsers require a tap for playback. Captions and typing work even without a voice. Choose Keyboard only on either phone to avoid microphone access. The app caps this shared public fallback at 240 attempts per UTC day. Other Workers share the account allowance. Keep the Free plan to avoid overages.
 - **Qwen Omni Flash Realtime** uses two continuous streams with automatic turn detection and a translation instruction. A generative model may answer instead of translating.
 - **Qwen LiveTranslate** uses Alibaba's dedicated streaming translation protocol. Both Qwen modes use Beijing, 16 kHz microphone audio, 24 kHz playback and fixed voices. Only the other participant receives translated sound. Both see captions. Alibaba usage can incur charges. The two modes share a cap of 12 paired sessions per UTC day, each with two upstream connections.
 

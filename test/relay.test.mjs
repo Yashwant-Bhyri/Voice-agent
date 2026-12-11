@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker,{FairHub,Room} from '../worker.mjs';
+import {attachQwen,config,configured} from '../providers.mjs';
+
+class Socket extends EventTarget {
+  sent=[];
+  accept(){}
+  send(data){this.sent.push(typeof data==='string'?JSON.parse(data):data);}
+  message(data){this.dispatchEvent(new MessageEvent('message',{data:data instanceof ArrayBuffer?data:JSON.stringify(data)}));}
+  close(){if(!this.closed){this.closed=true;this.dispatchEvent(new Event('close'));}}
+}
+const base='https://example.org';
+const post=(hub,path,headers)=>hub.fetch(new Request(base+'/rt/'+path,{method:'POST',headers}));
+function pair(mode,ai={}){
+  const hub=new FairHub({storage:{sql:{exec(){}}}},{AI:ai});
+  hub.reserve=()=>true;
+  const room=new Room(hub,mode);hub.rooms.set(room.code,room);
+  const a=room.member('en'),b=room.member('zh');
+  const connect=(member,consent=true)=>{
+    const ws=new Socket();hub.accept(ws);ws.message({...member,type:'hello',consent});return ws;
+  };
+  return {a,b,room,hub,connect};
+}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('wrong origin and unauthenticated Qwen fail closed',async()=>{
+  const denied=await worker.fetch(new Request(base+'/rt/rooms',{method:'POST',headers:{origin:'https://evil.invalid'}}),{});
+  assert.equal(denied.status,403);
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'separate-random-test-code-1234567'};
+  assert.ok(configured(env));
+  assert.equal(configured({...env,DASHSCOPE_API_KEY:env.FAIR_ACCESS_CODE}),false);
+  const hub=new FairHub({storage:{sql:{exec(){}}}},env);
+  assert.equal(post(hub,'rooms',{'X-Fair-Mode':'omni'}).status,403);
+  assert.equal(hub.rooms.size,0);
+});
+test('no early audio, no third seat, no reuse, both directions and mute',()=>{
+  const {a,b,connect,hub}=pair('check');
+  assert.equal(post(hub,'join',{'X-Fair-Room':a.code}).status,409);
+  assert.ok(connect(b,false).closed);
+  const left=connect(a);
+  assert.ok(connect(a).closed);
+  left.message(new ArrayBuffer(640));
+  assert.ok(!left.sent.some(x=>x.type==='ready'));
+  const right=connect(b);
+  for(const ws of [left,right])assert.equal(ws.sent.filter(x=>x.type==='ready').length,1);
+  const f1=new Int16Array(320).fill(11).buffer,f2=new Int16Array(320).fill(22).buffer;
+  left.message(f1);right.message(f2);
+  assert.equal(left.sent.at(-1),f2);assert.equal(right.sent.at(-1),f1);
+  left.message({type:'mute',muted:true});left.message(f2);assert.equal(right.sent.at(-1),f1);
+  right.close();assert.ok(left.closed);assert.equal(hub.rooms.size,0);
+  assert.ok(connect(a).closed);
+});
+test('simulated Cloudflare AI processes voiced PCM after silence and typed replies in order',async()=>{
+  const jobs=[];
+  const ai={async run(model,opts){
+    if(opts.messages)throw Error('exercise fallback');
+    jobs.push(opts);
+    if(opts.audio){assert.equal(Buffer.from(opts.audio,'base64').toString('ascii',0,4),'RIFF');return {text:'Good morning'};}
+    return {translated_text:opts.target_lang==='zh'?'早上好':'Hello'};
+  }};
+  const {a,b,connect}=pair('cloud',ai);const left=connect(a),right=connect(b);
+  try{
+    for(let i=0;i<20;i++)left.message(new Int16Array(320).fill(3000).buffer);
+    assert.equal(jobs.length,0);
+    for(let i=0;i<28;i++)left.message(new ArrayBuffer(640));
+    await tick();
+    assert.equal(right.sent.at(-1).text,'早上好');
+    right.message({type:'text',text:'你好'});await tick();
+    assert.equal(left.sent.at(-1).text,'Hello');
+    assert.deepEqual(jobs.map(x=>x.target_lang),[undefined,'zh','en']);
+  }finally{left.close();}
+});
+for(const mode of ['omni','translate'])test(mode+' waits for provider and routes synthesized audio only to peer',()=>{
+  const {room}=pair(mode);
+  const {en,zh}=room.seats;
+  en.ws=new Socket();zh.ws=new Socket();
+  const ws=new Socket();
+  try{
+    attachQwen(room,en,ws);
+    ws.message({type:'session.created'});
+    assert.deepEqual(ws.sent[0],config(mode,'en'));
+    if(mode==='omni')assert.match(ws.sent[0].session.instructions,/Mandarin/);
+    else assert.equal(ws.sent[0].session.translation.language,'zh');
+    ws.message({type:'session.updated'});assert.ok(!room.active);room.ready(zh);
+    for(let i=0;i<5;i++)room.receive(en,new ArrayBuffer(640));
+    assert.equal(Buffer.from(ws.sent.at(-1).audio,'base64').length,3200);
+    ws.message({type:'response.audio.delta',delta:'AQACAA=='});
+    assert.deepEqual([...zh.ws.sent.at(-1)],[1,0,2,0]);
+    assert.equal(en.ws.sent.at(-1).type,'ready');
+    ws.message({type:'response.audio_transcript.delta',item_id:'item_1',delta:'你好'});
+    assert.equal(en.ws.sent.at(-1).text,'你好');
+    ws.message({type:'error',message:'private provider error'});
+    assert.ok(room.closed);assert.doesNotMatch(JSON.stringify(en.ws.sent),/private/);
+  }finally{room.end();}
+});

@@ -5,7 +5,10 @@ const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>$(id).hidden=!visible;
 const status=(text,error=false)=>{ $('status').textContent=text;$('status').dataset.error=String(error); };
 const base=document.querySelector('meta[name="fair-relay-origin"]').content;
-const origin=['localhost','127.0.0.1'].includes(location.hostname)?location.origin:base;
+const bridge='https://fair-voice-bridge.pages.dev';
+const local=['localhost','127.0.0.1'].includes(location.hostname);
+const routes=local?[location.origin]:location.origin===bridge?[bridge,base]:[base,bridge];
+let origin=routes[0], probing, replayText='';
 const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
 let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
 const rows=new Map();
@@ -73,19 +76,24 @@ function info(){
   update();
 }
 async function refresh(){
-  try{
-    const res=await fetch(origin+'/rt/health',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(probing)return probing;
+  probing=Promise.any(routes.map(async url=>{
+    const res=await fetch(url+'/rt/health',{cache:'no-store',signal:AbortSignal.timeout(8500)});
     if(!res.ok)throw Error();
-    health=await res.json();
-    if(!member&&!busy)info();
-  }catch{if(!member&&!busy)problem();}
+    const result=await res.json();
+    if(result.version!==2)throw Error();
+    return {url,result};
+  })).then(({url,result})=>{
+    if(!member){origin=url;health=result;if(!busy)info();}
+  }).catch(()=>{if(!member&&!busy){health={};update();problem();}}).finally(()=>{probing=null;});
+  return probing;
 }
 function reset(){
   ++epoch;
   const old=client; client=null;member=null;busy=active=muted=false;
   old?.stop();
   if(voiceCount)window.speechSynthesis?.cancel();
-  voiceCount=0;
+  voiceCount=0;replayText='';show('replay',false);
   $('access').value=$('text').value=$('code').value='';
   $('headphones').checked=$('keyboard').checked=$('consent').checked=false;
   $('qr').replaceChildren();$('caption').replaceChildren();rows.clear();
@@ -95,6 +103,8 @@ async function setup(host){
   if(busy||member)return;
   const mine=++epoch;busy=true;update();status('Connecting… 正在连接…');
   try{
+    await probing;
+    if(mine!==epoch)return;
     const mode=$('engine').value;
     const m=host?await lib.createRealtimeRoom(origin,{mode,accessCode:$('access').value.trim()}):
       await lib.joinRealtimeRoom(origin,$('code').value.trim());
@@ -117,9 +127,13 @@ async function setup(host){
   finally{if(mine===epoch){busy=false;update();}}
 }
 function speak(text){
-  if(!window.speechSynthesis||!client)return;
+  replayText=text;show('replay',true);
+  if(!window.speechSynthesis||!client){status('System voice unavailable · 请查看字幕。',true);return;}
   const mine=epoch,utterance=new SpeechSynthesisUtterance(text);
   utterance.lang=member.role==='zh'?'zh-CN':'en-US';
+  const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===member.role);
+  const voice=voices.find(v=>v.lang===utterance.lang&&v.localService)||voices.find(v=>v.lang===utterance.lang)||voices[0];
+  if(voice)utterance.voice=voice;
   voiceCount++;client.setSpeaking(true);
   let done=false;
   const finish=()=>{
@@ -169,6 +183,7 @@ function start(){
   });
   update();void client.start();
 }
+$('replay').onclick=()=>{if(replayText)speak(replayText);};
 $('engine').onchange=info;
 $('create').onclick=()=>setup(true);
 $('join').onclick=()=>setup(false);
@@ -190,7 +205,7 @@ $('form').onsubmit=e=>{
 $('check').onclick=async()=>{
   if(busy||member)return;
   const mine=++epoch;busy=true;update();status('Testing two sockets without a mic… 正在测试…');
-  try{await checkRelay(origin);if(mine===epoch)status('Passed · Audio data crossed both ways. No microphone or AI used. 双向音频传输正常。');}
+  try{await probing;await checkRelay(origin);if(mine===epoch)status('Passed · Audio data crossed both ways. No microphone or AI used. 双向音频传输正常。');}
   catch{if(mine===epoch)problem();}
   finally{if(mine===epoch){busy=false;update();}}
 };
