@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=14#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=15#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -10,6 +10,8 @@ Use an up-to-date Safari or Chrome with the screen awake. The separate practice 
 4. **Leave / 离开** closes both streams. Rooms end after 25 minutes. If a device loses connection, start a fresh room. Confirm names and numbers with the speaker.
 
 **Check both directions** verifies 150 numbered synthetic audio frames each way through separate WebSockets. Each side sends 125 frames together to simulate delayed delivery, then 25 at normal speed. The check verifies the contents, order and destination. It never records, calls a model or plays sound. It only tests the connection on the device running the check.
+
+If a Qwen voice stream drops, the app tries to restore that direction automatically, up to twice per direction during the meeting. Pause when your microphone is affected. The other person can still speak if their connection is healthy. Repeat the interrupted sentence after the recovery notice. No speech is replayed and the new Qwen stream starts with fresh context. Replacement connections may incur provider charges. The room timer and the daily paired-meeting count stay unchanged.
 
 ## Engines
 

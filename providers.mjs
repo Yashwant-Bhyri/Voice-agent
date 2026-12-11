@@ -153,18 +153,34 @@ export function attachQwen(room,seat,ws) {
   const captions=new Map();
   const send=data=>ws.send(JSON.stringify(data));
   seat.upstream=ws;
+  // A retiring socket can emit error, close and late audio in any order.
+  // Only the current socket is allowed to affect this direction.
+  const lost=reason=>{
+    if(room.closed||seat.upstream!==ws)return;
+    if(!room.recover)return room.end(reason);
+    room.recover(seat,reason);
+  };
   seat.flush=()=>{pending=[];};
   seat.push=frame=>{
     pending.push(Buffer.from(frame));
     if(pending.length===5){
-      send({type:'input_audio_buffer.append',audio:Buffer.concat(pending).toString('base64')});
-      pending=[]; sent=true;
+      const audio=Buffer.concat(pending).toString('base64');
+      pending=[];
+      try{send({type:'input_audio_buffer.append',audio});sent=true;}
+      catch{lost('provider_transport');}
     }
   };
-  ws.addEventListener('error',()=>room.end('provider_error'));
-  ws.addEventListener('close',()=>room.end('provider_closed'));
+  ws.addEventListener('error',()=>lost('provider_transport'));
+  ws.addEventListener('close',event=>{
+    if(room.closed||seat.upstream!==ws)return;
+    // Never echo raw provider reasons. Don't retry a policy or protocol refusal.
+    if([1008,4001,4003,4401,4403].includes(event.code))return room.end('provider_policy');
+    if([1002,1003,1007,1009,1010].includes(event.code))return room.end('provider_protocol');
+    lost(event.code===1006?'provider_transport':'provider_closed');
+  });
   ws.addEventListener('message',({data})=>{
     try{
+      if(seat.upstream!==ws)return;
       if(room.closed){
         if(typeof data==='string' && JSON.parse(data).type==='session.finished') ws.close();
         return;
@@ -175,9 +191,11 @@ export function attachQwen(room,seat,ws) {
         const code=String(e.error?.code||e.response?.status_details?.error?.code||'');
         return room.end(rejection(code||e.code||'',stage==='configuring'?'provider_settings':'provider_error'));
       }
-      if(e.type==='session.finished') return room.end('provider_closed');
+      if(e.type==='session.finished')return lost('provider_finished');
       if(e.type==='session.created'&&stage==='open'){
-        stage='configuring'; send(config(room.mode,role)); return;
+        stage='configuring';
+        try{send(config(room.mode,role));}catch{lost('provider_transport');}
+        return;
       }
       if(e.type==='session.updated'&&stage==='configuring'){
         stage='ready'; room.ready(seat); return;

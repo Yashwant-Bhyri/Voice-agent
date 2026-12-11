@@ -1,7 +1,7 @@
 import {notebook,openNotebook} from './notebook.mjs?v=11';
 import {meetingTones} from './buddy.mjs';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=13';
+import * as lib from './realtime-client.mjs?v=15';
 import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -113,7 +113,10 @@ function renderQr(value) {
 }
 const errors={
   sample_timeout:'No complete translation and audio received. Check provider access and try again.',
-  provider_closed:'Alibaba closed the connection. Start a new meeting.',
+  provider_closed:'Qwen closed the voice socket. Run Check Qwen connection.',
+  provider_transport:'The voice connection dropped. Run Check Qwen connection.',
+  provider_finished:'Qwen ended the voice session. Run Check Qwen connection.',
+  provider_policy:'Qwen refused this connection. Check access and usage limits in Model Studio.',
   provider_model_request:'HTTP 400 · The response mentions the model. Confirm access to the selected realtime model in Beijing.',
   provider_ws_headers:'HTTP 400 · The gateway rejected the WebSocket handshake headers. Report this to the relay maintainer.',
   provider_gateway_400:'HTTP 400 · The gateway returned an HTML error page. Compare the Beijing API Host before another meeting.',
@@ -167,6 +170,11 @@ const errors={
   session_expired:'25 minutes elapsed. Start another room. 请重新创建房间。',
 };
 function message(e){
+  const recovery=/^recovery_(en|zh)_provider_([a-z0-9_]+)$/.exec(e?.code);
+  if(recovery){
+    const direction=recovery[1]==='en'?'EN → 中文':'中文 → EN';
+    return direction+' · Could not restore audio ('+recovery[2]+'). Start a new meeting. 语音恢复失败，请重新建会。';
+  }
   if(e?.code==='provider_http_400')return 'HTTP 400 · WebSocket rejected before audio. Compare the Beijing API Host in Audio & connection tests. 请检查北京业务空间。';
   const http=/^provider_http_([1-5]\d\d)$/.exec(e?.code);
   if(http)return 'Beijing WebSocket returned HTTP '+http[1]+'. '+(http[1][0]==='5'?'Retry later or choose Cloudflare AI.':'Check the selected model and API Host.');
@@ -177,6 +185,23 @@ function problem(e){
 }
 let sound=true,cc=true,timer,checkController,voiceGeneration=0,checked=false,manual=false;
 const activities={},hot={};
+const pausedStreams=new Set();
+let recoveryTimer;
+function recovery({role,paused}){
+  clearTimeout(recoveryTimer);
+  if(paused)pausedStreams.add(role);else pausedStreams.delete(role);
+  const banner=$('checkstatus');
+  show('checkstatus',true);
+  banner.dataset.error=String(!!pausedStreams.size);
+  if(pausedStreams.size){
+    const route=pausedStreams.size===2?'EN ⇄ 中文':pausedStreams.has('en')?'EN → 中文':'中文 → EN';
+    banner.textContent=route+' · Reconnecting audio. Pause this direction. 语音重连中，请稍候。';
+  }else{
+    banner.textContent='Audio restored. Please repeat anything that cut out. 语音已恢复，请重复中断的内容。';
+    recoveryTimer=setTimeout(()=>show('checkstatus',false),7000);
+  }
+  update();
+}
 const labels={
   en:{joined:'Connected',listening:'Mic on',typing:'Keyboard',muted:'Muted',speaking:'Speaking',writing:'Message sent'},
   zh:{joined:'已连接',listening:'麦克风已开',typing:'键盘',muted:'已静音',speaking:'正在说话',writing:'已发送'}
@@ -184,6 +209,11 @@ const labels={
 function person(role){
   const self=role===(member?.role||($('host').hidden?'zh':'en'));
   show(role+'-self',self);
+  if(pausedStreams.has(role)){
+    $(role).dataset.hot='false';
+    $(role+'-state').textContent=role==='en'?'Reconnecting…':'重连中…';
+    return;
+  }
   const state=hot[role]?.action||activities[role];
   $(role).dataset.hot=String(!!hot[role]);
   $(role+'-state').textContent=labels[role][state]||
@@ -235,7 +265,7 @@ function update(){
   $('buddy').setAttribute('aria-pressed',String(pad));
   $('sheet').dataset.stage=active?'active':member?'joining':'lobby';
   $('network').dataset.ok=String(online);
-  $('network').textContent=active?'Live · 通话中':online?'Online':checked?'Offline':'Connecting';
+  $('network').textContent=pausedStreams.size?'Reconnecting · 重连中':active?'Live · 通话中':online?'Online':checked?'Offline':'Connecting';
   $('panel-title').textContent=active?(pad?'Meeting notes':cc?'Captions · 字幕':'Voice meeting · 语音会议'):
     member?(guest?'准备加入会议':'Invite your guest'):guest?'加入会议':'Start a meeting';
   $('eyebrow').textContent=active?'IN MEETING':member?'GET READY':'VOICE MEETING';
@@ -296,6 +326,7 @@ async function refresh(){
 }
 function reset(){
   ++epoch;
+  clearTimeout(recoveryTimer);pausedStreams.clear();
   tones.leave(chimes&&sound);
   show('checkstatus',false);
   const finished=book,at=epoch;
@@ -429,12 +460,13 @@ function start(){
       if(s.phase==='error')return;
       active=s.phase==='live';
       if(active&&!timer)startClock();
-      const label=active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
+      const label=active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.recovering?'Mic paused · 麦克风已暂停':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
         s.phase==='waiting_for_peer'?'Waiting for both phones · 等待双方连接':s.phase==='requesting_microphone'?'Allow microphone · 请允许麦克风':'Connecting… 正在连接…';
       status(names[member.mode]+' · '+label);
       update();
     },
     onPresence:p=>{if(epoch===mine)presence(p);},
+    onRecovery:p=>{if(epoch===mine)recovery(p);},
     onTranscript:f=>{if(mine===epoch)caption(f);},
     onError:e=>{if(mine===epoch){reset();problem(e);}},
   });

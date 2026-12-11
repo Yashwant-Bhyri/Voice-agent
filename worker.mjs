@@ -7,6 +7,7 @@ const makeCode=()=>Array.from(randomBytes(20),n=>alphabet[n&31]).join('');
 // PCM arrives in 20 ms frames. Device clocks and WebSocket delivery can
 // disagree with wall time. Each phone has independent, bounded allowances.
 const FRAME_MS=20, BURST_FRAMES=150, FLOOD_FRAMES=500;
+const RECONNECT_MS=[250,1200];
 const seat=role=>({role,token:randomBytes(24).toString('base64url'),seen:Date.now(),
   forwardFrames:BURST_FRAMES,inputFrames:FLOOD_FRAMES,lastAudio:0});
 function admitAudio(s,now){
@@ -41,7 +42,7 @@ export default {
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:1500,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:1500,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -84,6 +85,7 @@ export class Room {
     this.closed=true; this.hub.rooms.delete(this.code);
     clearTimeout(this.timer); clearInterval(this.heartbeat);
     for(const s of Object.values(this.seats)){
+      clearTimeout(s.retryTimer);clearTimeout(s.configureTimer);
       s.flush?.();
       try{send(s.ws,reason?{type:'error',code:reason}:{type:'ended'});}catch{}
       close(s.ws);
@@ -95,8 +97,14 @@ export class Room {
   }
   ready(s){
     if(this.closed)return;
+    clearTimeout(s.configureTimer);
     s.ready=true;
-    if(!this.seats.en.ready||!this.seats.zh?.ready||this.active)return;
+    s.recovering=false;
+    if(this.active){
+      this.broadcast({type:'recovery',role:s.role,paused:false});
+      return;
+    }
+    if(!this.seats.en.ready||!this.seats.zh?.ready)return;
     this.active=true;
     const seconds=this.mode==='check'?30:1500;
     this.deadline(seconds*1000,'session_expired');
@@ -108,6 +116,42 @@ export class Room {
       if(Object.values(this.seats).some(p=>Date.now()-p.seen>35000))this.end('peer_closed');
       else this.broadcast({type:'ping'});
     },10000);
+  }
+  // Reopen only the affected upstream. Never rejoin the phones, replay
+  // speech, extend the meeting, or reset the retry count after a success.
+  recover(s,reason){
+    if(this.closed)return;
+    clearTimeout(s.configureTimer);
+    const old=s.upstream;
+    s.upstream=null;s.ready=false;
+    s.flush?.();s.push=s.flush=null;
+    close(old);
+    const delay=RECONNECT_MS[s.retries||0];
+    if(delay===undefined)return this.end('recovery_'+s.role+'_'+reason);
+    s.retries=(s.retries||0)+1;
+    if(this.active&&!s.recovering){
+      this.broadcast({type:'recovery',role:s.role,paused:true});
+      if(this.closed)return;
+    }
+    s.recovering=true;
+    s.retryTimer=setTimeout(()=>void this.connectQwen(s),delay);
+  }
+  async connectQwen(s){
+    if(this.closed)return;
+    try{
+      const ws=await openQwen(this.hub.env,this.mode);
+      if(this.closed){ws.accept();close(ws);return;}
+      // Initial setup is bounded by the room deadline. A replacement needs
+      // its own timeout without changing the active room's expiry.
+      if(this.active)s.configureTimer=setTimeout(()=>{
+        if(s.upstream===ws&&!s.ready)this.recover(s,'provider_session_timeout');
+      },8000);
+      attachQwen(this,s,ws);
+    }catch(e){
+      const code=failureCode(e);
+      if(s.recovering&&/^provider_(network|timeout|http_50[023])$/.test(code))this.recover(s,code);
+      else this.end(code);
+    }
   }
   async start(){
     if(!this.seats.en.ws||!this.seats.zh?.ws||this.started)return;
@@ -122,9 +166,7 @@ export class Room {
         }else if(this.mode==='cloud'){
           attachCloud(this,p,env.AI,()=>this.hub.reserve('cloud',240)); this.ready(p);
         }else{
-          const ws=await openQwen(env,this.mode);
-          if(this.closed){ws.accept();close(ws);return;}
-          attachQwen(this,p,ws);
+          await this.connectQwen(p);
         }
       }catch(e){this.end(failureCode(e));}
     }));
@@ -137,7 +179,7 @@ export class Room {
       if(data.byteLength!==640)return this.end('invalid_audio');
       const admission=admitAudio(s,now);
       if(admission==='limit')return this.end('input_limit');
-      if(admission==='skip')return;
+      if(admission==='skip'||s.recovering)return;
       if(this.mode!=='check'&&now-(s.activityAt||0)>220){
         const samples=new Int16Array(data);
         let power=0;

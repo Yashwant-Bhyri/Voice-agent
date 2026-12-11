@@ -433,3 +433,158 @@ test('browser relay check exercises actual room handlers and rejects a missing f
   await assert.rejects(checkRelay(base),/interrupted/);
   assert.equal(hub.rooms.size,0);
 });
+
+async function liveQwen(t,mode='omni'){
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {room,hub,a,b,connect}=pair(mode);
+  hub.env={DASHSCOPE_WORKSPACE_ID:'ws-test',DASHSCOPE_API_KEY:'fake-api-key',FAIR_ACCESS_CODE:'01234567'};
+  const sockets=[];
+  const reservations=t.mock.method(hub,'reserve',()=>true);
+  const fetchMock=t.mock.method(globalThis,'fetch',async()=>{
+    const ws=new Socket();sockets.push(ws);return {webSocket:ws};
+  });
+  const left=connect(a),right=connect(b);
+  t.after(()=>room.end());
+  await tick();
+  const configure=ws=>{ws.message({type:'session.created'});ws.message({type:'session.updated'});};
+  sockets.forEach(configure);
+  assert.ok(room.active);
+  const advance=async ms=>{t.mock.timers.tick(ms);await tick();};
+  return {room,left,right,sockets,configure,advance,reservations,fetchMock};
+}
+const sendPacket=(client,n)=>{for(let i=0;i<5;i++)client.message(new Int16Array(320).fill(n).buffer);};
+
+for(const mode of ['omni','translate'])test(mode+' reconnects only the lost direction with no replay, new invite, quota debit or clock reset',async t=>{
+  const {room,left,right,sockets,configure,advance,reservations}=await liveQwen(t,mode);
+  const expires=room.expires;
+  const [en,zh]=sockets;
+  sendPacket(left,17);
+  left.message(new ArrayBuffer(640));
+  en.close();
+  assert.ok(!room.closed);
+  for(const client of [left,right])assert.deepEqual(client.sent.at(-1),{type:'recovery',role:'en',paused:true});
+  sendPacket(left,18);sendPacket(right,19);
+  assert.equal(en.sent.length,2);
+  assert.equal(zh.sent.at(-1).type,'input_audio_buffer.append');
+  zh.message({type:'response.audio.delta',delta:'AwAEAA=='});
+  assert.deepEqual([...left.sent.at(-1)],[3,0,4,0]);
+  await advance(250);
+  assert.equal(sockets.length,3);
+  const replacement=sockets[2];
+  sendPacket(left,20);assert.deepEqual(replacement.sent,[]);
+  configure(replacement);
+  assert.deepEqual(replacement.sent,[config(mode,'en')]);
+  en.message({type:'error',error:{code:'quota'}});
+  en.message({type:'response.audio.delta',delta:'AwAEAA=='});
+  en.dispatchEvent(new Event('error'));
+  for(const client of [left,right]){
+    assert.deepEqual(client.sent.at(-1),{type:'recovery',role:'en',paused:false});
+    assert.equal(client.sent.filter(m=>m.type==='ready').length,1);
+  }
+  sendPacket(left,21);
+  assert.deepEqual(Buffer.from(replacement.sent.at(-1).audio,'base64'),Buffer.from(new Int16Array(1600).fill(21).buffer));
+  replacement.message({type:'response.audio.delta',delta:'AQACAA=='});
+  assert.deepEqual([...right.sent.at(-1)],[1,0,2,0]);
+  assert.equal(room.expires,expires);
+  assert.equal(reservations.mock.callCount(),1);
+  assert.ok(!zh.closed&&!room.closed);
+});
+
+test('simultaneous upstream failures recover independently, stale events cannot restart them and mute survives',async t=>{
+  const {room,left,right,sockets,advance,configure}=await liveQwen(t);
+  right.message({type:'mute',muted:true});
+  sockets[0].message({type:'session.finished'});
+  sockets[1].dispatchEvent(new Event('error'));
+  await advance(300);
+  assert.equal(sockets.length,4);
+  configure(sockets[3]);
+  assert.equal(room.seats.en.recovering,true);
+  sendPacket(right,22);assert.equal(sockets[3].sent.length,1);
+  right.message({type:'mute',muted:false});sendPacket(right,23);
+  assert.equal(sockets[3].sent.length,2);
+  configure(sockets[2]);
+  await advance(8500);
+  assert.equal(sockets.length,4);
+  assert.ok(!room.closed&&!left.closed&&!right.closed);
+});
+
+test('failed send, missing configuration and repeated close have a finite retry budget',async t=>{
+  const {left,sockets,advance,room}=await liveQwen(t);
+  sockets[0].send=()=>{throw Error('private transport info');};
+  sendPacket(left,12);
+  await advance(250);assert.equal(sockets.length,3);
+  await advance(8000);assert.ok(sockets[2].closed);
+  await advance(1200);assert.equal(sockets.length,4);
+  sockets[3].close();await advance(30000);
+  assert.ok(room.closed);assert.equal(sockets.length,4);
+  assert.deepEqual(left.sent.at(-1),{type:'error',code:'recovery_en_provider_closed'});
+});
+
+test('leaving cancels pending reconnects and disposes an in-flight replacement',async t=>{
+  const {left,sockets,advance,fetchMock}=await liveQwen(t);
+  let finish;
+  fetchMock.mock.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  sockets[0].close();await advance(250);
+  sockets[1].close();left.message({type:'stop'});
+  const late=new Socket();finish({webSocket:late});
+  await advance(20000);
+  assert.ok(late.closed);assert.deepEqual(late.sent,[]);
+  assert.equal(fetchMock.mock.callCount(),3);
+});
+
+test('explicit policy close is terminal, stays private and never retries',async t=>{
+  const {left,sockets,advance}=await liveQwen(t);
+  sockets[1].dispatchEvent(Object.assign(new Event('close'),{code:1008,reason:'private'}));
+  await advance(20000);
+  assert.equal(sockets.length,2);
+  assert.deepEqual(left.sent.at(-1),{type:'error',code:'provider_policy'});
+});
+
+test('a provider quota rejection on recovery is never retried',async t=>{
+  const {left,sockets,advance,fetchMock}=await liveQwen(t);
+  fetchMock.mock.mockImplementation(async()=>Response.json({code:'QuotaExceeded'},{status:429}));
+  sockets[1].close();
+  await advance(250);await advance(20000);
+  assert.equal(fetchMock.mock.callCount(),3);
+  assert.deepEqual(left.sent.at(-1),{type:'error',code:'provider_quota'});
+});
+
+test('startup close holds both mics until the replacement has accepted settings',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {room,hub,a,b,connect}=pair('omni');
+  hub.env={DASHSCOPE_WORKSPACE_ID:'ws-test',DASHSCOPE_API_KEY:'fake-api-key',FAIR_ACCESS_CODE:'01234567'};
+  const sockets=[];
+  t.mock.method(globalThis,'fetch',async()=>{
+    const ws=new Socket();sockets.push(ws);return {webSocket:ws};
+  });
+  try{
+    const left=connect(a),right=connect(b);
+    await tick();
+    sockets[0].message({type:'session.created'});
+    sockets[0].message({type:'session.updated'});
+    sockets[0].close();
+    sockets[1].message({type:'session.created'});
+    sockets[1].message({type:'session.updated'});
+    t.mock.timers.tick(250);await tick();
+    assert.ok(!room.active);
+    sockets[2].message({type:'session.created'});
+    assert.deepEqual(sockets[2].sent,[config('omni','en')]);
+    sockets[2].message({type:'session.updated'});
+    assert.ok(room.active);
+    for(const client of [left,right]){
+      assert.equal(client.sent.filter(m=>m.type==='ready').length,1);
+      assert.ok(!client.sent.some(m=>m.type==='recovery'));
+    }
+  }finally{room.end();}
+});
+
+test('standalone Qwen connection check reports a closed socket once without recovery',async t=>{
+  const {checkQwen}=await import('../providers.mjs');
+  const ws=new Socket();
+  const request=t.mock.method(globalThis,'fetch',async()=>({webSocket:ws}));
+  const check=checkQwen({DASHSCOPE_WORKSPACE_ID:'ws-test',DASHSCOPE_API_KEY:'fake-api-key',FAIR_ACCESS_CODE:'01234567'},'omni');
+  await tick();
+  ws.close();
+  assert.equal(await check,'provider_closed');
+  assert.equal(request.mock.callCount(),1);
+});

@@ -198,7 +198,7 @@ export class Pcm24Player {
  * are opened only after both members are ready.
  */
 export function createRealtimeClient({
-  relay,member,onState,onTranscript,onError,onMetrics,onPresence,
+  relay,member,onState,onTranscript,onError,onMetrics,onPresence,onRecovery,
   saveCaptions=false, onStorageConsent, textOnly=false, echoGuard = true, websocket = globalThis.WebSocket,
   audioContext = globalThis.AudioContext || globalThis.webkitAudioContext,
   mediaDevices = globalThis.navigator?.mediaDevices,
@@ -229,14 +229,14 @@ export function createRealtimeClient({
     clearTimeout(duckTimer);
     duckTimer=setTimeout(restoreVolume,420);
   }
-  let closed = false, gateGeneration = 0;
+  let closed = false, gateGeneration = 0, recovering = false;
   let requests = 0, received = 0, droppedInput = 0, droppedOutput = 0;
   requested = up = muted = listening = playbackPaused = forwardGate = false;
   epoch = 0;
 
   function snapshot() {
     return {phase,role:auth.role,peerReady:up,muted,receiving:listening,
-      capturing:forwardGate,playbackPaused,code:auth.code,mode};
+      capturing:forwardGate,recovering,playbackPaused,code:auth.code,mode};
   }
   function transition(next) {
     phase = next;
@@ -250,7 +250,7 @@ export function createRealtimeClient({
     notify(onMetrics,{sentFrames:requests,receivedChunks:received,droppedInput,droppedOutput});
   }
   function canCapture() {
-    return !closed && up && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
+    return !closed && up && !recovering && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
       !(echoGuard && player?.isAudible());
   }
   function updateGate() {
@@ -384,6 +384,15 @@ export function createRealtimeClient({
     try { packet = JSON.parse(data); } catch { return; }
     if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
     if (packet.type === 'ping') {say({type:'pong'});return;}
+    if(up && packet.type==='recovery' && ROLES.has(packet.role) && typeof packet.paused==='boolean'){
+      if(packet.role===auth.role){
+        recovering=packet.paused;
+        if(recovering)restoreVolume();
+        updateGate();
+      }
+      notify(onRecovery,{role:packet.role,paused:packet.paused});
+      return;
+    }
     if(packet.type==='presence' && ROLES.has(packet.role) &&
        ['speaking','writing','muted','listening','joined','typing'].includes(packet.activity)){
       notify(onPresence,{role:packet.role,activity:packet.activity});return;

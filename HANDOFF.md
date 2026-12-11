@@ -1,10 +1,16 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=14#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=15#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v14
+## Current status · v15
+
+On v14, a provider close or session.finished on either socket terminated both participants. The specific cause of the reported close is unknown. v15 retries the affected upstream only, at most twice per direction over the whole meeting. Check qwenRetries in /rt/health. Both screens now show the affected direction and when to repeat speech. The other direction can continue. Reconnection starts fresh provider context, preserves the same room deadline, and never replays audio. A failed replacement or explicit rejection can still end the call. The existing credentials and model selection are unchanged.
+
+The tests simulate transport loss, failed writes, simultaneous failures, startup and timeout races, mute, stale events, policy rejection, quota rejection and user exit. The previous live Qwen sample predates these changes. Verify a fresh authenticated Qwen session and run a real two-phone conversation. Keep the exact on-screen error, direction and elapsed time if it fails. Never share the PIN, invite or credentials.
+
+## Previous checks · v14
 
 The production Beijing workspace was corrected to the ws- label from the API Host. On v13, the authenticated session check succeeded, then the paid Qwen Omni voice sample produced non-silent audio in both directions with the captions “We are hiring three engineers.” → “我们正在招聘三名工程师。” → “We're hiring three engineers.” Keep the existing host, key and PIN. When convenient, move any plaintext Worker credentials to encrypted secret bindings without changing their values.
 
@@ -26,7 +32,7 @@ The deployed meeting UI has two participant tiles, active speaker indicators, el
 
 ## Engineering
 
-Run node --test test/*.test.mjs with Node 24. All 36 passed locally. Browser verification covered two joined Cloudflare clients, concurrent typed questions in both languages, synthetic English speech to Mandarin, PCM transport and teardown. Automated tests use simulated Alibaba endpoints. The separate live v13 checks are recorded above.
+Run node --test test/*.test.mjs with Node 24. All 46 passed locally. Browser verification covered two joined Cloudflare clients, concurrent typed questions in both languages, synthetic English speech to Mandarin, PCM transport and teardown. Automated tests use simulated Alibaba endpoints. The separate live v13 checks are recorded above.
 
 Main deploys the Worker (worker.mjs, providers.mjs, wrangler.toml), Pages gateway (gateway/build.mjs plus the INTERPRETER service binding), and GitHub Pages (docs). The Pages gateway is the preferred public address. Reuse the same site and browser for local data. An active Worker deployment can interrupt calls. The UI entry point is docs/meeting.mjs, audio is in docs/realtime-client.mjs and docs/pcm-worklet.mjs, diagnostics in docs/voice-check.mjs, and local storage in docs/notebook.mjs. See README.md for limits and privacy.
 

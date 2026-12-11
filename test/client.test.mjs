@@ -354,3 +354,27 @@ test('25 minutes start on ready, independent of the invitation and the old 15-mi
   assert.deepEqual(errors,['session_expired']);
   assert.equal(ws.readyState,3);
 });
+
+test('only local recovery gates the mic, preserving playback, consent, mute and frame generations',async()=>{
+  const events=[];
+  const {client,Context,grants}=harness({echoGuard:false,member:{...member,mode:'omni'},onRecovery:e=>events.push(e)});
+  try{
+    await client.start();
+    const ws=FakeSocket.instances.at(-1);
+    ws.open();ws.receive({...ready,mode:'omni'});await quiet();
+    const capture=Worklet.instance,frame=new ArrayBuffer(640);
+    const generation=capture.controls.at(-1).generation;
+    const recovery=(role,paused)=>ws.receive({type:'recovery',role,paused});
+    recovery('zh',true);assert.ok(client.state().capturing);
+    recovery('en',true);capture.emit(frame);assert.ok(!client.state().capturing);
+    ws.receive(new ArrayBuffer(960));assert.equal(Context.instance.sources.length,1);
+    recovery('zh',false);assert.ok(!client.state().capturing);
+    recovery('en',false);assert.ok(client.state().capturing);
+    capture.emit(frame,generation);capture.emit(frame);
+    assert.equal(ws.sent.filter(x=>x===frame).length,1);
+    client.setMuted(true);recovery('en',true);recovery('en',false);
+    assert.ok(client.state().muted&&!client.state().capturing);
+    assert.equal(grants(),1);
+    assert.equal(events.length,6);
+  }finally{client.stop();}
+});
