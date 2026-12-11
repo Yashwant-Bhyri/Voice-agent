@@ -36,16 +36,17 @@ function memberOf(data) {
   return Object.freeze({code:data.code,token:data.token,role:data.role,...(data.mode?{mode:data.mode}:{})});
 }
 
-async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=globalThis.fetch}={}) {
+async function postRoom(relay,path,{accessCode,mode,roomCode,expected,signal,fetchImpl=globalThis.fetch}={}) {
   const base = relayOrigin(relay);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort',abort,{once:true});
-  const timer = setTimeout(abort,18000);
+  const timer = setTimeout(abort,path==='/rt/qwen-check'?25000:18000);
   try {
     const headers = {'Content-Type':'application/json','Accept':'application/json'};
     if (mode) headers['X-Fair-Mode']=mode;
+    if(expected)headers['X-Fair-Workspace']=expected;
     if (roomCode) headers['X-Fair-Room']=roomCode;
     if (accessCode) headers['X-Fair-Access-Code'] = accessCode;
     const response = await fetchImpl(new URL(path,base),{
@@ -55,6 +56,10 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=gl
     const payload = await response.json();
     if (!response.ok) {
       throw new RealtimeError(CONTROL.test(payload?.error ?? '') ? payload.error : 'room_request_failed');
+    }
+    if(path==='/rt/qwen-check'){
+      if(payload.ready!==true)throw new RealtimeError('room_request_failed');
+      return true;
     }
     return memberOf(payload);
   } catch (error) {
@@ -66,6 +71,14 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=gl
   }
 }
 
+export function checkQwenConnection(relay,{mode,accessCode,workspace='',signal,fetchImpl}){
+  if(!['omni','translate'].includes(mode)||typeof accessCode!=='string'||/^sk-/i.test(accessCode)||!/^[!-~]{8,128}$/.test(accessCode))
+    return Promise.reject(new RealtimeError('access_code_required'));
+  const value=workspace.trim();
+  const expected=value.match(/^(?:https:\/\/)?((?:ws|llm)-[a-z0-9-]{1,59})(?:\.cn-beijing\.maas\.aliyuncs\.com(?:\/[^?#\s]*)?)?$/i)?.[1];
+  if(value&&!expected)return Promise.reject(new RealtimeError('workspace_format'));
+  return postRoom(relay,'/rt/qwen-check',{mode,accessCode,expected,signal,fetchImpl});
+}
 export function createRealtimeRoom(relay,{accessCode,...options}={}) {
   if(['cloud','check'].includes(options.mode))return postRoom(relay,'/rt/rooms',{...options});
   if (typeof accessCode !== 'string' || /^sk-/i.test(accessCode) || !/^[!-~]{8,128}$/.test(accessCode)) {
@@ -288,6 +301,8 @@ export function createRealtimeClient({
       finish('relay_audio_format_invalid'); return;
     }
     mode = data.mode;
+    const seconds=Number.isInteger(data.seconds)&&data.seconds>0?Math.min(1500,data.seconds):1500;
+    sessionTimer=setTimeout(()=>finish('session_expired',{signal:true}),seconds*1000+1500);
     notify(onStorageConsent,saveCaptions===true&&data.saveCaptions===true&&auth.role==='en');
     up = true;
     if(textOnly && mode==='cloud'){clearTimeout(readyTimer);say({type:'mic_ready'});transition('live');return;}
@@ -439,7 +454,7 @@ export function createRealtimeClient({
         if (closed) return;
         finish(event.code === 1000 ? 'stopped' : 'relay_disconnected');
       });
-      sessionTimer = setTimeout(() => finish('stopped',{signal:true}),15 * 60 * 1000);
+
       transition('connecting');
     } catch {
       if (!closed) finish('realtime_audio_unavailable');

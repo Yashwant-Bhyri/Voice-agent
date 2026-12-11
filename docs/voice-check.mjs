@@ -1,5 +1,5 @@
 // Fixed synthetic voice. ffmpeg -f lavfi -i "flite=text='We are hiring three engineers.':voice=slt" -ar 16000 -ac 1 -b:a 32k sample.mp3
-import {createRealtimeRoom,joinRealtimeRoom} from './realtime-client.mjs?v=8';
+import {createRealtimeRoom,joinRealtimeRoom} from './realtime-client.mjs?v=10';
 import {Pcm16Resampler} from './pcm-worklet.mjs';
 
 function framesFrom(samples,rate){
@@ -71,7 +71,7 @@ export async function checkSpeech(origin,{mode='cloud',accessCode,signal}={}){
         const output=heard[m.role];
         ws.binaryType='arraybuffer';
         ws.onopen=()=>ws.send(JSON.stringify({type:'hello',mode,code:m.code,token:m.token,consent:true}));
-        ws.onerror=ws.onclose=()=>reject(Error('disconnected'));
+        ws.onerror=ws.onclose=()=>reject(Object.assign(Error(),{code:'relay_disconnected'}));
         ws.onmessage=({data})=>{
           if(data instanceof ArrayBuffer){
             output.bytes+=data.byteLength;

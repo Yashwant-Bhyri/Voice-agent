@@ -6,8 +6,14 @@ export const MODELS = {
 };
 export const other = role => role === 'en' ? 'zh' : 'en';
 // Only boolean readiness leaves the Worker. No key material or workspace identifiers.
+// Only a DNS label is used to build the URL. Never send credentials to an input URL.
+export function workspaceId(value){
+  const match=String(value??'').trim().match(/^(?:https:\/\/)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.cn-beijing\.maas\.aliyuncs\.com(?:\/(?:compatible-mode\/v1|apps\/anthropic|api-ws\/v1\/realtime)?\/?)?$/i);
+  const id=(match?.[1]||String(value??'').trim()).toLowerCase();
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(id)&&!/^sk-|^trial$/.test(id)?id:'';
+}
 export function settings(env){
-  const workspace=/^[a-z0-9][a-z0-9-]{0,62}$/i.test(env.DASHSCOPE_WORKSPACE_ID||'');
+  const workspace=!!workspaceId(env.DASHSCOPE_WORKSPACE_ID);
   const key=/^[!-~]{10,512}$/.test(env.DASHSCOPE_API_KEY||'');
   const host=/^[!-~]{8,128}$/.test(env.FAIR_ACCESS_CODE||'') &&
     env.FAIR_ACCESS_CODE!==env.DASHSCOPE_API_KEY && env.FAIR_ACCESS_CODE!==env.DASHSCOPE_WORKSPACE_ID && !/^sk-/i.test(env.FAIR_ACCESS_CODE);
@@ -38,19 +44,80 @@ export function config(mode,role) {
   return {type:'session.update',session};
 }
 
+// Map provider and runtime errors to fixed, non-sensitive wire codes.
+class ConnectionFailure extends Error {}
+export function failureCode(e){
+  return e instanceof ConnectionFailure ? e.message : 'provider_runtime';
+}
+function rejection(code,fallback){
+  if(/quota|rate.?limit|balance|overdue|throttl|arrear|allocat|insufficient|concurren/i.test(code))return 'provider_quota';
+  if(/workspace|endpoint\.accessdenied/i.test(code))return 'provider_workspace';
+  if(/model.*(notfound|invalid|unsupported|notexist|notopen|access)|invalidmodel/i.test(code))return 'provider_model';
+  if(/auth|denied|permission|api.?key|forbidden/i.test(code))return 'provider_access';
+  return fallback;
+}
+async function rejectedUpgrade(res){
+  const status=res.status;
+  const fallback=({401:'provider_key',403:'provider_forbidden',404:'provider_missing',408:'provider_timeout',
+    429:'provider_quota',504:'provider_timeout',525:'provider_tls',526:'provider_tls',530:'provider_dns'})[status]
+    ||(Number.isInteger(status)&&status>=100&&status<=599?'provider_http_'+status:'provider_upgrade');
+  // Inspect only bounded structured errors. Never log or return a response body.
+  if(!res.body)return fallback;
+  const reader=res.body.getReader();
+  try{
+    const parts=[];let size=0;
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      if((size+=value.byteLength)>8192)return fallback;
+      parts.push(value);
+    }
+    const obj=JSON.parse(Buffer.concat(parts).toString('utf8'));
+    return rejection(obj?.error?.code||obj?.code||'',fallback);
+  }catch{return fallback;}
+  finally{void reader.cancel().catch(()=>{});}
+}
 export async function openQwen(env,mode) {
   if(!configured(env) || !Object.hasOwn(MODELS,mode)) throw Error('configuration');
-  const url='https://'+env.DASHSCOPE_WORKSPACE_ID+'.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model='+MODELS[mode];
+  const workspace=workspaceId(env.DASHSCOPE_WORKSPACE_ID);
+  const url='https://'+workspace+'.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model='+MODELS[mode];
   // The connection timeout only applies to the handshake, never an active call.
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),12000);
-  let response;
   try{
-    response=await fetch(url,{headers:{Upgrade:'websocket',Authorization:'Bearer '+env.DASHSCOPE_API_KEY},
-      redirect:'manual',signal:controller.signal});
+    const response=await fetch(url,{headers:{Upgrade:'websocket',Authorization:'Bearer '+env.DASHSCOPE_API_KEY,
+      'X-DashScope-WorkSpace':workspace},redirect:'manual',signal:controller.signal});
+    if(!response.webSocket)throw new ConnectionFailure(await rejectedUpgrade(response));
+    return response.webSocket;
+  }catch(e){
+    if(controller.signal.aborted||e?.name==='AbortError')throw new ConnectionFailure('provider_timeout');
+    if(e instanceof ConnectionFailure)throw e;
+    const reason=String(e?.message||'');
+    throw new ConnectionFailure(/dns|enotfound|resolve host/i.test(reason)?'provider_dns':
+      /certificate|tls|ssl/i.test(reason)?'provider_tls':'provider_network');
   }finally{clearTimeout(timer);}
-  if(!response.webSocket) throw Error([401,403].includes(response.status)?'provider_access':'provider_unavailable');
-  return response.webSocket;
+}
+
+// Run the same handshake and session configuration as a call, without sending audio.
+export async function checkQwen(env,mode){
+  let ws;
+  try{
+    ws=await openQwen(env,mode);
+    return await new Promise((resolve,reject)=>{
+      let settled=false;
+      const finish=code=>{
+        if(settled)return;
+        settled=true;
+        clearTimeout(timer);
+        resolve(code);
+      };
+      const timer=setTimeout(()=>finish('provider_session_timeout'),8000);
+      try{
+        attachQwen({mode,get closed(){return settled;},end:finish,ready:()=>finish(null)},{role:'en'},ws);
+      }catch(e){clearTimeout(timer);reject(e);}
+    });
+  }catch(e){return failureCode(e);}
+  finally{try{ws?.close(1000,'checked');}catch{}}
 }
 
 // One upstream connection per direction. Responses never go to the speaker.
@@ -80,8 +147,7 @@ export function attachQwen(room,seat,ws) {
       const e=JSON.parse(data);
       if(e.type==='error'||e.response?.status==='failed'){
         const code=String(e.error?.code||e.response?.status_details?.error?.code||'');
-        return room.end(/auth|denied|permission|apikey/i.test(code)?'provider_access':
-          /quota|rate.?limit|balance/i.test(code)?'provider_quota':'provider_error');
+        return room.end(rejection(code||e.code||'',stage==='configuring'?'provider_settings':'provider_error'));
       }
       if(e.type==='session.finished') return room.end('provider_closed');
       if(e.type==='session.created'&&stage==='open'){

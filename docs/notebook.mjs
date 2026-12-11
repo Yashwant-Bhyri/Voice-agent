@@ -1,4 +1,5 @@
 // Private to this browser profile. No network, invites, credentials or recorded voices.
+import {recap} from './buddy.mjs';
 const $=id=>document.getElementById(id);
 const status=text=>$('notes-status').textContent=text;
 let database,selected,resumeUrl,version=0;
@@ -23,7 +24,7 @@ async function query(store,action,...args){
     tx.onabort=()=>reject(tx.error);
   });
 }
-const fields=['company','role','points','wechat','email'];
+const fields=['company','role','points','privateNotes','summary','wechat','email'];
 const list=$('notes-list');
 function contacts(){
   for(const k of ['wechat','email']){
@@ -45,6 +46,8 @@ function show(m){
   $('notes-ok').checked=!!(m?.email||m?.wechat);contacts();
   if(!m)return;
   list.value=m.id;
+  $('notes-summary').value=m.summary??recap(m.lines);
+  if(!m.lines.length)$('notes-history').textContent='No captions saved.';
   for(const row of m.lines){
     const p=document.createElement('p');
     const label=document.createElement('strong');
@@ -77,9 +80,17 @@ async function refresh(prefer){
   }
 }
 const fail=()=>status('Could not access local storage. Check browser settings and available space.');
-$('realtime-notes').ontoggle=()=>{
-  if($('realtime-notes').open)refresh(selected?.id).catch(fail);
-  else {version++;show(null);status('');}
+const panel=$('realtime-notes');
+export async function openNotebook(prefer){
+  panel.showModal();
+  panel.scrollTop=0;
+  try{await refresh(prefer);}catch{fail();}
+}
+$('notes-close').onclick=()=>panel.close();
+panel.onclose=()=>{version++;show(null);status('');};
+$('notes-new').onclick=async()=>{
+  const entry={date:Date.now(),id:crypto.randomUUID(),lines:[]};
+  try{await query('meetings','put',entry);await refresh(entry.id);$('notes-summary').focus();}catch{fail();}
 };
 $('resume-file').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
@@ -101,7 +112,9 @@ $('notes-delete').onclick=async()=>{
 };
 $('notes-ok').onchange=contacts;
 for(const k of fields)$('notes-'+k).oninput=clearDraft;
-$('notes-save').onclick=async()=>{
+$('notes-store').onclick=()=>save(false);
+$('notes-save').onclick=()=>save(true);
+async function save(draft){
   if(!selected||!$('notes-email').reportValidity())return;
   const m={...selected};
   for(const k of fields)m[k]=$('notes-'+k).value.trim();
@@ -110,6 +123,7 @@ $('notes-save').onclick=async()=>{
     if(selected?.id!==m.id)return;
     Object.assign(selected,m);
     list.selectedOptions[0].textContent=title(m);
+    if(!draft){status('Notes saved on this device.');return;}
     const topic=m.role?'the '+m.role+' role':'the opportunity';
     const company=m.company?' at '+m.company:'';
     const date=new Date(m.date).toLocaleDateString('en-US',{month:'long',day:'numeric'});
@@ -125,14 +139,22 @@ $('notes-copy').onclick=async()=>{
 export function notebook(){
   const entry={date:Date.now(),id:crypto.randomUUID(),lines:[]};
   const seen=new Set();
-  let chain=Promise.resolve();
-  return row=>{
-    const key=row.kind+row.turnId+row.source;
-    if(!row.final||seen.has(key))return;
-    seen.add(key);
-    entry.lines.push({source:row.source,kind:row.kind,text:row.text});
-    chain=chain.then(()=>query('meetings','put',entry)).catch(()=>{
-      fail();$('realtime-retention').textContent='Unable to save captions. Check local storage.';
+  let chain=Promise.resolve(),saved=false;
+  function persist(){
+    chain=chain.then(()=>query('meetings','put',entry)).then(()=>{saved=true;}).catch(()=>{
+      saved=false;fail();$('realtime-retention').textContent='Unable to save. Check local storage.';
     });
+  }
+  return {
+    caption(row){
+      const key=row.kind+row.turnId+row.source;
+      if(!row.final||seen.has(key))return;
+      seen.add(key);
+      entry.lines.push({source:row.source,kind:row.kind,text:row.text});
+      persist();
+    },
+    note(text){entry.privateNotes=text;persist();},
+    summary(){return recap(entry.lines);},
+    async finish(){await chain;return saved?entry.id:null;}
   };
 }

@@ -339,3 +339,18 @@ test('host PIN is kept as a string, never included in links or sent with free mo
   assert.equal(headers[1]['X-Fair-Access-Code'],undefined);
   assert.ok(!realtimeInvite(relay,member.code).includes('01234567'));
 });
+
+test('25 minutes start on ready, independent of the invitation and the old 15-minute limit',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {client,errors}=harness();
+  await client.start();
+  const ws=FakeSocket.instances.at(-1);ws.open();
+  t.mock.timers.tick(100000);
+  ws.receive({...ready,seconds:1500});
+  await quiet();
+  t.mock.timers.tick(1499999);
+  assert.equal(ws.readyState,1);
+  t.mock.timers.tick(1502);
+  assert.deepEqual(errors,['session_expired']);
+  assert.equal(ws.readyState,3);
+});

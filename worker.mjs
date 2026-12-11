@@ -1,4 +1,4 @@
-import {MODELS,settings,configured,openQwen,other,attachQwen,attachCloud} from './providers.mjs';
+import {MODELS,settings,configured,openQwen,checkQwen,failureCode,workspaceId,other,attachQwen,attachCloud} from './providers.mjs';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 
@@ -21,11 +21,11 @@ export default {
        'https://fair-interpreter.123040005.workers.dev'].includes(origin)&&
        !(origin===null&&req.method==='GET'&&path==='/rt/health'))return fail('origin_not_allowed',403);
     const cors={'Access-Control-Allow-Origin':origin||url.origin,'Vary':'Origin',
-      'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Fair-Access-Code, X-Fair-Mode, X-Fair-Room'};
+      'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Fair-Access-Code, X-Fair-Mode, X-Fair-Room, X-Fair-Workspace'};
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:1500,qwenCheck:true});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -82,7 +82,7 @@ export class Room {
     s.ready=true;
     if(!this.seats.en.ready||!this.seats.zh?.ready||this.active)return;
     this.active=true;
-    const seconds=this.mode==='check'?30:600;
+    const seconds=this.mode==='check'?30:1500;
     this.deadline(seconds*1000,'session_expired');
     for(const p of Object.values(this.seats)){
       p.seen=Date.now();
@@ -110,7 +110,7 @@ export class Room {
           if(this.closed){ws.accept();close(ws);return;}
           attachQwen(this,p,ws);
         }
-      }catch(e){this.end(e.message==='provider_access'?'provider_access':'provider_unavailable');}
+      }catch(e){this.end(failureCode(e));}
     }));
   }
   receive(s,data){
@@ -186,13 +186,20 @@ export class FairHub {
       return new Response(null,{status:101,webSocket:client});
     }
     if(req.method!=='POST')return fail('method_not_allowed',405);
-    if(path==='/rt/rooms'){
+    if(path==='/rt/rooms'||path==='/rt/qwen-check'){
       const mode=req.headers.get('X-Fair-Mode');
       if(Object.hasOwn(MODELS,mode)){
         if(!configured(this.env))return fail('configuration',503);
         const denial=this.authorizeHost(req.headers.get('X-Fair-Access-Code'));
         if(denial)return fail(denial,denial==='host_cooldown'?429:403);
-      }else if(mode!=='check'&&!(mode==='cloud'&&this.env.AI))return fail('configuration',503);
+        if(path==='/rt/qwen-check'){
+          const expected=req.headers.get('X-Fair-Workspace');
+          if(expected&&workspaceId(expected)!==workspaceId(this.env.DASHSCOPE_WORKSPACE_ID))return fail('workspace_mismatch',409);
+          if(!this.reserve('qwen-check',12))return fail('check_quota',429);
+          return checkQwen(this.env,mode).then(error=>error?fail(error,502):json({ready:true}));
+        }
+      }else if(path==='/rt/qwen-check')return fail('configuration');
+      else if(mode!=='check'&&!(mode==='cloud'&&this.env.AI))return fail('configuration',503);
       if(this.rooms.size>=12||[...this.rooms.values()].filter(r=>r.mode===mode).length>=5)return fail('busy',429);
       const room=new Room(this,mode);
       this.rooms.set(room.code,room);

@@ -217,3 +217,69 @@ test('eight mixed characters work from the meeting client to a Qwen room, seven 
     assert.equal(host.code.length,20);
   }finally{for(const room of hub.rooms.values())room.end();}
 });
+
+test('both seats get a 25-minute deadline and the free relay test remains 30 seconds',()=>{
+  for(const mode of ['cloud','check']){
+    const {a,b,connect,room}=pair(mode);
+    const left=connect(a),right=connect(b);
+    try{
+      const seconds=mode==='cloud'?1500:30;
+      for(const ws of [left,right])assert.equal(ws.sent.find(p=>p.type==='ready').seconds,seconds);
+      assert.ok(Math.abs(room.expires-Date.now()-seconds*1000)<1000);
+    }finally{room.end();}
+  }
+});
+
+test('host-only Qwen check compares the Beijing host and waits for session.updated without audio',async t=>{
+  const {checkQwenConnection}=await import('../docs/realtime-client.mjs');
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'01234567'};
+  const hub=new FairHub({storage:{sql:{exec(){return {toArray:()=>[]};}}}},env);
+  const reservations=[];
+  hub.reserve=(kind,max)=>{reservations.push([kind,max]);return true;};
+  const ws=new Socket();
+  const mock=t.mock.method(globalThis,'fetch',async()=>({webSocket:ws}));
+  const fetchImpl=(url,opts)=>hub.fetch(new Request(url,opts));
+  const check=opts=>checkQwenConnection(base,{mode:'omni',accessCode:env.FAIR_ACCESS_CODE,fetchImpl,...opts});
+  await assert.rejects(check({accessCode:'12345678'}),{code:'access_required'});
+  await assert.rejects(check({workspace:'sk-fake'}),{code:'workspace_format'});
+  await assert.rejects(check({workspace:'llm-other'}),{code:'workspace_mismatch'});
+  assert.equal(mock.mock.callCount(),0);
+  const result=check({workspace:'https://ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'});
+  await tick();
+  ws.message({type:'session.created'});
+  assert.deepEqual(ws.sent,[config('omni','en')]);
+  assert.ok(!ws.closed);
+  ws.message({type:'session.updated'});
+  assert.equal(await result,true);
+  assert.ok(ws.closed);
+  assert.equal(hub.rooms.size,0);
+  assert.deepEqual(reservations,[['qwen-check',12]]);
+  const [url,opts]=mock.mock.calls[0].arguments;
+  assert.equal(url,'https://ws-demo.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime');
+  assert.equal(opts.headers['X-DashScope-WorkSpace'],'ws-demo');
+  assert.equal(opts.redirect,'manual');
+  assert.ok(!JSON.stringify(opts).includes(env.FAIR_ACCESS_CODE));
+});
+test('Beijing host normalization cannot redirect an API key',async()=>{
+  const {workspaceId}=await import('../providers.mjs');
+  assert.equal(workspaceId(' https://WS-Example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1 '),'ws-example');
+  assert.equal(workspaceId('llm-test'),'llm-test');
+  for(const bad of ['sk-example','https://evil.net','ws-test.cn-beijing.maas.aliyuncs.com.evil.net','ws-test.ap-southeast-1.maas.aliyuncs.com','https://ws-demo','x@y','x:8080'])assert.equal(workspaceId(bad),'');
+});
+test('Qwen HTTP, DNS and session failures return safe distinct reasons',async t=>{
+  const {checkQwen}=await import('../providers.mjs');
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'01234567'};
+  let reply;
+  t.mock.method(globalThis,'fetch',()=>reply());
+  for(const [status,code,expected] of [[401,'','key'],[403,'','forbidden'],[404,'ModelNotFound','model'],[400,'Endpoint.AccessDenied','workspace'],[429,'','quota'],[502,'private','http_502']]){
+    reply=()=>Response.json({code,message:JSON.stringify(env)},{status});
+    assert.equal(await checkQwen(env,'omni'),'provider_'+expected);
+  }
+  reply=()=>{throw Error('DNS '+env.DASHSCOPE_WORKSPACE_ID);};
+  assert.equal(await checkQwen(env,'omni'),'provider_dns');
+  const ws=new Socket();reply=()=>({webSocket:ws});
+  const checking=checkQwen(env,'omni');
+  await tick();ws.message({type:'session.created'});
+  ws.message({type:'error',error:{code:'InvalidParameter',message:env.DASHSCOPE_API_KEY}});
+  assert.equal(await checking,'provider_settings');assert.ok(ws.closed);
+});

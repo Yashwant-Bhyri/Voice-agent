@@ -1,6 +1,7 @@
-import {notebook} from './notebook.mjs';
+import {notebook,openNotebook} from './notebook.mjs?v=10';
+import {meetingTones} from './buddy.mjs';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=8';
+import * as lib from './realtime-client.mjs?v=10';
 import {checkRelay} from './check.mjs';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -13,7 +14,30 @@ let origin=routes[0], probing, replayText='';
 const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
 let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
 const rows=new Map();
-let saveLine=null, localClip,stopMicTest;
+let book=null,saveLine=false,pad=false,localClip,stopMicTest,reviewId,chimes=true;
+const tones=meetingTones();
+$('chimes').onclick=()=>{chimes=!chimes;$('chimes').setAttribute('aria-pressed',String(chimes));};
+$('library').onclick=()=>openNotebook();
+$('review').onclick=()=>openNotebook(reviewId);
+$('buddy').onclick=()=>{
+  pad=!pad;
+  $('highlights').textContent=book?.summary()||'';
+  update();
+  if(pad)$('jot').focus();
+};
+$('jot').oninput=()=>{
+  if(!active||member?.role!=='en')return;
+  book??=notebook();book.note($('jot').value);
+};
+function selectGuest(guest){
+  if(member||busy)return;
+  show('host',!guest);
+  if(guest)$('access').value='';
+  else $('code').value='';
+  info();
+}
+$('hosttab').onclick=()=>selectGuest(false);
+$('guesttab').onclick=()=>selectGuest(true);
 function clearTest(){
   stopMicTest?.();
   const audio=$('playtest');
@@ -88,7 +112,27 @@ function renderQr(value) {
 const errors={
   sample_timeout:'No complete translation and audio received. Check provider access and try again.',
   provider_closed:'Alibaba closed the connection. Start a new meeting.',
-  provider_unavailable:'Check the Beijing workspace ID, model access and network.',
+  provider_unavailable:'Run Check Qwen connection to diagnose the relay.',
+  provider_network:'The relay could not reach Beijing. Compare the API Host in the connection test.',
+  provider_tls:'Secure connection to Beijing failed. Check the workspace host and try later.',
+  provider_dns:'Beijing host could not be resolved. Compare the API Host in the connection test.',
+  provider_session_timeout:'WebSocket connected, but Qwen did not confirm the session in time.',
+  provider_settings:'Qwen rejected the session settings. Check the selected model and audio options.',
+  provider_key:'Alibaba returned 401. Check the Beijing API key in the Worker.',
+  provider_forbidden:'Alibaba returned 403. Check model permissions, service activation and IP restrictions.',
+  provider_missing:'Alibaba returned 404. Check the Beijing workspace host and model availability.',
+  provider_workspace:'Alibaba rejected this workspace. Compare its API Host with the Worker setting.',
+  provider_model:'Model unavailable. Check access to the selected realtime model in Beijing.',
+  provider_runtime:'The Worker could not start the upstream socket. Check the Worker deployment.',
+  provider_upgrade:'The Beijing endpoint did not accept a WebSocket connection.',
+  provider_protocol:'The relay received an invalid Qwen event.',
+  workspace_mismatch:'The API Host differs from the deployed workspace. Update DASHSCOPE_WORKSPACE_ID in Cloudflare.',
+  workspace_format:'Use the Beijing Base URL or its first label (ws-… or llm-…). Never enter an API key.',
+  check_quota:'Daily connection checks used up. Meeting quota is separate.',
+  room_request_failed:'Cannot reach the meeting service. Check both directions or reload.',
+  room_request_timeout:'The meeting service timed out. Check your network and try again.',
+  relay_disconnected:'Meeting socket disconnected. Run Check both directions.',
+  invite_expired:'Invite expired after 3 minutes. Create another room. 邀请已过期。',
   provider_quota:'Check Alibaba balance, quota and rate limits.',
   realtime_audio_unavailable:'Open in Safari or Chrome and enable audio. 请允许音频权限。',
   configuration:'Provider unavailable. Choose Cloudflare AI. 请选择其他服务。',
@@ -107,10 +151,15 @@ const errors={
   quota:'Daily limit reached. 已达每日上限。',
   busy:'Service busy. Try again shortly. 请稍后重试。',
   peer_closed:'The other phone disconnected. 对方已断开。',
-  session_expired:'10 minutes elapsed. Start another room. 请重新创建房间。',
+  session_expired:'25 minutes elapsed. Start another room. 请重新创建房间。',
 };
+function message(e){
+  const http=/^provider_http_([1-5]\d\d)$/.exec(e?.code);
+  if(http)return 'Beijing WebSocket returned HTTP '+http[1]+'. '+(http[1][0]==='5'?'Retry later or choose Cloudflare AI.':'Check the selected model and API Host.');
+  return Object.hasOwn(errors,e?.code)?errors[e.code]:null;
+}
 function problem(e){
-  status(errors[e?.code]||'Connection failed · 连接失败 ('+(e?.code||'network')+'). Reopen the room or use offline phrases.',true);
+  status(message(e)||'Connection failed · 连接失败 ('+(e?.code||'network')+'). Reopen the room or use offline phrases.',true);
 }
 let sound=true,cc=true,timer,checkController,voiceGeneration=0,checked=false,manual=false;
 const activities={},hot={};
@@ -127,6 +176,7 @@ function person(role){
     (member&&!self?(role==='zh'?'等待加入':'Waiting'):(role==='zh'?'Guest · 嘉宾':'Host'));
 }
 function presence({role,activity}){
+  if(activity==='joined'&&role!==member?.role)tones.join(chimes&&sound);
   clearTimeout(hot[role]?.timeout);
   delete hot[role];
   if(activity==='speaking'||activity==='writing'){
@@ -138,6 +188,8 @@ function startClock(){
   const start=Date.now();
   const tick=()=>{
     const t=Math.floor((Date.now()-start)/1000);
+    $('length').textContent=t>=1380?Math.max(0,1500-t)+'s left · 剩余时间':'25 min per call';
+    $('length').dataset.warn=String(t>=1380);
     $('clock').textContent=[Math.floor(t/60),t%60].map(x=>String(x).padStart(2,'0')).join(':');
   };
   tick();timer=setInterval(tick,1000);
@@ -152,10 +204,22 @@ function update(){
   const ok=paid?health.qwen:health.cloud;
   const guest=member?member.role==='zh':$('host').hidden;
   const online=!!health.version;
+  show('joinbox',guest);
+  $('hosttab').setAttribute('aria-pressed',String(!guest));
+  $('guesttab').setAttribute('aria-pressed',String(guest));
+  $('hosttab').disabled=$('guesttab').disabled=busy;
+  show('preflight',paid&&health.qwenCheck);
+  $('probe').disabled=busy||!ok;
+  $('expected').disabled=busy;
+  $('library').disabled=busy;
+  show('review',!!reviewId&&!member&&!guest);
+  show('buddy',active&&!guest);
+  show('pad',active&&pad&&!guest);
+  $('buddy').setAttribute('aria-pressed',String(pad));
   $('sheet').dataset.stage=active?'active':member?'joining':'lobby';
   $('network').dataset.ok=String(online);
   $('network').textContent=active?'Live · 通话中':online?'Online':checked?'Offline':'Connecting';
-  $('panel-title').textContent=active?(cc?'Captions · 字幕':'Voice meeting · 语音会议'):
+  $('panel-title').textContent=active?(pad?'Meeting notes':cc?'Captions · 字幕':'Voice meeting · 语音会议'):
     member?(guest?'准备加入会议':'Invite your guest'):guest?'加入会议':'Start a meeting';
   $('eyebrow').textContent=active?'IN MEETING':member?'GET READY':'VOICE MEETING';
   $('model').textContent=guest&&!member?'Two participants':names[mode];
@@ -176,14 +240,14 @@ function update(){
   $('samplehint').textContent=paid?'Generated English → Mandarin → English. Uses one billable Alibaba meeting. Mic stays off.':'Uses a generated voice. Your mic stays off.';
   $('start').disabled=!member||!$('consent').checked||!!client;
   show('setup',!member);show('controls',!!member);
-  show('bar',!!member);show('practice',!member);show('tests',!guest);show('notes',!guest);
+  show('bar',!!member);show('practice',!member);show('tests',!guest);show('library',!guest);
   show('retention',active);
   show('duplex',!$('keyboard').checked);
   show('audiohint',!$('keyboard').checked);
   show('choices',!client);
   show('mute',active&&!$('keyboard').checked);
   show('cc',active);show('sound',active);show('clock',active);
-  show('dialogue',active&&cc);show('replay',!!replayText&&sound);
+  show('dialogue',active&&cc&&!pad);show('replay',!!replayText&&sound);
   show('form',active&&mode==='cloud');
   show('invitation',member?.role==='en'&&!active);
   toggle('mute',muted,guest?(muted?'取消静音':'静音'):(muted?'Unmute':'Mute'));
@@ -193,10 +257,11 @@ function update(){
 }
 function info(){
   const mode=$('engine').value;
-  if($('code').value)status('请点击加入会议。 Tap Join meeting.');
+  if($('host').hidden&&!$('code').value)status('输入邀请代码。 Enter the invitation code from your host.');
+  else if($('code').value)status('请点击加入会议。 Tap Join meeting.');
   else if(mode==='cloud')status(health.cloud?'Speak naturally. You’ll hear a translation after each pause.':'Check your network or use the offline phrases.',!health.cloud);
   else if(!health.qwen)status(health.hostEntered&&!health.settings?.host?'Replace FAIR_ACCESS_CODE with 8 random characters, deploy, then check again.':'Finish setup below or choose Cloudflare AI for free.',true);
-  else status(mode==='omni'?'Speak in English. HR hears polished Mandarin. You hear their reply in English, even if they interrupt. Alibaba charges apply.':'Continuous translation. Alibaba usage charges apply.');
+  else status(mode==='omni'?'Speak English. Your guest hears Mandarin, and you hear their replies in English.':'Continuous translation. Alibaba usage charges apply.');
   update();
 }
 async function refresh(){
@@ -214,6 +279,16 @@ async function refresh(){
 }
 function reset(){
   ++epoch;
+  tones.leave(chimes&&sound);
+  const finished=book,at=epoch;
+  book=null;pad=false;
+  $('jot').value=$('highlights').textContent=$('expected').value='';
+  $('length').textContent='25 min per call';$('length').dataset.warn='false';
+  if(finished)finished.finish().then(id=>{
+    if(at!==epoch||member)return;
+    reviewId=id;update();
+    if(!id&&!$('status').dataset.error.includes('true'))status('No notes saved. Check local storage or caption consent.');
+  });
   const old=client; client=null;member=null;busy=active=muted=false;
   old?.stop();
   clearInterval(timer);timer=null;
@@ -222,7 +297,7 @@ function reset(){
   for(const role of ['en','zh']){
     clearTimeout(hot[role]?.timeout);delete hot[role];delete activities[role];
   }
-  $('joinbox').open=$('tests').open=false;
+  $('tests').open=false;
   $('result').textContent=$('number').textContent=invite='';
   $('sheet').scrollTop=0;
   cc=sound=true;voiceGeneration++;
@@ -245,9 +320,9 @@ async function setup(host){
       await lib.joinRealtimeRoom(origin,$('code').value.trim());
     if(mine!==epoch)return;
     if(!Object.hasOwn(names,m.mode))throw Error();
-    member=m;clearTest();$('tests').open=$('notes').open=false;
+    member=m;reviewId=null;clearTest();$('tests').open=false;
     $('headphones').checked=m.mode==='omni';
-    $('savehint').textContent=host?'Save captions here if my guest agrees · Optional':'允许主持人在其设备保存双方字幕（可选）';
+    $('savehint').textContent=host?'Save captions & meeting summary if my guest agrees':'允许主持人在其设备保存双方字幕和会议摘要（可选）';
     $('retention').textContent='';
     $('access').value='';
     if(host){
@@ -289,7 +364,10 @@ function speak(text){
   try{speechSynthesis.speak(utterance);}catch{finish();}
 }
 function caption(f){
-  saveLine?.(f);
+  if(saveLine){
+    book.caption(f);
+    if(pad&&f.final)$('highlights').textContent=book.summary();
+  }
   const key=f.source+f.kind+f.turnId;
   let p=rows.get(key);
   if(!p){
@@ -311,12 +389,13 @@ function start(){
   if(member.mode==='cloud'&&window.speechSynthesis){
     try{speechSynthesis.speak(new SpeechSynthesisUtterance(' '));}catch{}
   }
+  if(chimes)tones.unlock();
   client=lib.createRealtimeClient({
     relay:origin,member,textOnly,echoGuard:!$('headphones').checked,
     saveCaptions:$('save').checked,
     onStorageConsent:allowed=>{
       if(mine!==epoch)return;
-      if(allowed)saveLine=notebook();
+      if(allowed){saveLine=true;book=notebook();}
       const duplex=$('headphones').checked&&!textOnly;
       $('retention').textContent=member.role==='en'?
         [(duplex?'Full duplex':textOnly?'Keyboard':'Echo protection'),allowed?'Saving on this device':'Captions unsaved'].join(' · '):
@@ -355,7 +434,7 @@ $('sound').onclick=()=>{
   update();
 };
 $('cc').onclick=()=>{
-  cc=!cc;update();
+  pad=false;cc=!cc;update();
   if(cc)$('caption').scrollTop=$('caption').scrollHeight;
 };
 $('create').onclick=()=>setup(true);
@@ -364,9 +443,9 @@ $('consent').onchange=update;
 $('keyboard').onchange=update;
 $('start').onclick=start;
 function leave(){
-  const saved=!!saveLine&&rows.size>0;
+  const saved=!!book;
   reset();
-  status(saved?'Meeting ended. Check My résumé & meetings for saved captions.':'Meeting ended · 会议已结束');
+  status(saved?'Meeting ended. Check your notebook for saved notes.':'Meeting ended · 会议已结束');
 }
 $('stop').onclick=leave;
 $('mute').onclick=()=>{muted=!muted;client?.setMuted(muted);update();};
@@ -381,18 +460,21 @@ $('form').onsubmit=e=>{
     setTimeout(()=>$('send').disabled=false,1100);
   }
 };
-async function testConnection(sample){
+async function testConnection(sample,probe=false){
   if(busy||member)return;
   const mine=++epoch,mode=$('engine').value;
   clearTest();checkController=new AbortController();
   const result=$('result');
   busy=true;update();result.dataset.error='false';
-  result.textContent=sample?'Testing sample speech with '+names[mode]+'…':'Testing both directions…';
+  result.textContent=probe?'Checking the Beijing session…':sample?'Testing sample speech with '+names[mode]+'…':'Testing both directions…';
   try{
     await probing;
     if(mine!==epoch)return;
-    if(sample){
-      const {checkSpeech}=await import('./voice-check.mjs?v=8');
+    if(probe){
+      await lib.checkQwenConnection(origin,{mode,accessCode:$('access').value.trim(),workspace:$('expected').value,signal:checkController.signal});
+      if(mine===epoch)result.textContent=names[mode]+' accepted the session settings. Test both voices next.';
+    }else if(sample){
+      const {checkSpeech}=await import('./voice-check.mjs?v=10');
       if(mine!==epoch)return;
       const outcome=await checkSpeech(origin,{mode,accessCode:$('access').value.trim(),signal:checkController.signal});
       if(mine===epoch){
@@ -406,10 +488,11 @@ async function testConnection(sample){
   }catch(e){
     if(mine===epoch){
       result.dataset.error='true';
-      result.textContent=errors[e?.code]||'Test failed. Check the network or provider settings.';
+      result.textContent=message(e)||(sample?'Sample interrupted. Check both directions before retrying.':'Unable to complete the relay check. Try another network.');
     }
   }finally{if(mine===epoch){busy=false;update();}}
 }
+$('probe').onclick=()=>testConnection(false,true);
 $('check').onclick=()=>testConnection(false);
 $('sample').onclick=()=>testConnection(true);
 $('sheet').addEventListener('close',()=>{
@@ -430,7 +513,7 @@ for(const container of document.querySelectorAll('.waves')){
 const code=lib.realtimeRoomFromInvite(location.href);
 if(code){
   $('alternate').href=lib.realtimeInvite(bridge,code);
-  $('code').value=code;show('host',false);$('joinbox').open=true;
+  $('code').value=code;show('host',false);
   history.replaceState(null,'',location.pathname+location.search+'#talk');
 }
 if(code||!location.hash||location.hash==='#talk')$('sheet').showModal();
