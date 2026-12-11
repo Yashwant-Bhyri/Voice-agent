@@ -1,0 +1,419 @@
+// Browser transport for a TLS realtime relay. A static Pages frontend does not
+// connect directly to Alibaba; the provider key never exists in this module.
+export const CAPTURE_RATE = 16000;
+export const PLAYBACK_RATE = 24000;
+const FRAME_BYTES = 640;
+const MAX_AUDIO_CHUNK = PLAYBACK_RATE * 2;
+const MAX_QUEUED_MS = 1200;
+const MAX_SOCKET_BACKLOG = 16 * 1024;
+const WARMUP_LEAD = 0.07;
+const ECHO_TAIL = 0.17;
+const CODE = /^[2-9A-HJ-NP-Z]{20}$/;
+const TOKEN = /^[A-Za-z0-9_-]{32}$/;
+const ROLES = new Set(['en','zh']);
+const LOCAL = new Set(['localhost','127.0.0.1','[::1]']);
+const CONTROL = /^[a-z_0-9]{1,64}$/;
+const WORKLET_URL = new URL('./pcm-worklet.mjs',import.meta.url);
+
+export class RealtimeError extends Error {
+  constructor(code) { super(code); this.name = 'RealtimeError'; this.code = code; }
+}
+
+function relayOrigin(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new RealtimeError('relay_url_invalid'); }
+  if (!(url.protocol === 'https:' || (url.protocol === 'http:' && LOCAL.has(url.hostname))) ||
+    url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new RealtimeError('relay_url_invalid');
+  }
+  return url;
+}
+
+function memberOf(data) {
+  if (!data || !CODE.test(data.code ?? '') || !TOKEN.test(data.token ?? '') || !ROLES.has(data.role)) {
+    throw new RealtimeError('invalid_room_response');
+  }
+  return Object.freeze({code:data.code,token:data.token,role:data.role});
+}
+
+async function postRoom(relay,path,{accessCode,signal,fetchImpl=globalThis.fetch}={}) {
+  const base = relayOrigin(relay);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort',abort,{once:true});
+  const timer = setTimeout(abort,10000);
+  try {
+    const headers = {'Content-Type':'application/json','Accept':'application/json'};
+    if (accessCode) headers['X-Fair-Access-Code'] = accessCode;
+    const response = await fetchImpl(new URL(path,base),{
+      method:'POST', headers, body:'{}', credentials:'omit', redirect:'error',
+      cache:'no-store', referrerPolicy:'no-referrer',signal:controller.signal,
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new RealtimeError(CONTROL.test(payload?.error ?? '') ? payload.error : 'room_request_failed');
+    }
+    return memberOf(payload);
+  } catch (error) {
+    throw error instanceof RealtimeError ? error :
+      new RealtimeError(controller.signal.aborted ? 'room_request_timeout' : 'room_request_failed');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',abort);
+  }
+}
+
+export function createRealtimeRoom(relay,{accessCode,...options}={}) {
+  if (typeof accessCode !== 'string' || !/^[A-Za-z0-9_-]{24,128}$/.test(accessCode)) {
+    return Promise.reject(new RealtimeError('access_code_required'));
+  }
+  return postRoom(relay,'/rt/rooms',{...options,accessCode});
+}
+
+export function joinRealtimeRoom(relay,code,options={}) {
+  if (typeof code !== 'string' || !CODE.test(code.toUpperCase())) {
+    return Promise.reject(new RealtimeError('room_code_invalid'));
+  }
+  return postRoom(relay,'/rt/rooms/' + code.toUpperCase() + '/join',{
+    signal:options.signal,fetchImpl:options.fetchImpl,
+  });
+}
+
+export function realtimeRoomFromInvite(href) {
+  // Only the public room code is in a user's invitation; a member token is
+  // never copied into a URL by this module.
+  let url;
+  try { url = new URL(href); } catch { return null; }
+  const match = /^#rt=([2-9a-hj-np-z]{20})$/i.exec(url.hash);
+  return match ? match[1].toUpperCase() : null;
+}
+
+export function realtimeInvite(href,code) {
+  if (!CODE.test(code)) throw new RealtimeError('room_code_invalid');
+  const url = new URL(href);
+  url.username = url.password = url.search = '';
+  url.hash = 'rt=' + code;
+  return url.href;
+}
+
+function notify(handler,data) {
+  try { handler?.(data); } catch { /* A UI callback must not leave the microphone active. */ }
+}
+
+export class Pcm24Player {
+  constructor(context,{onActivity}={}) {
+    this.context = context;
+    this.onActivity = onActivity;
+    this.cursor = 0;
+    this.echoUntil = 0;
+    this.suspended = false;
+    this.nodes = new Set();
+  }
+
+  enqueue(data) {
+    if (!(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength % 2 ||
+        data.byteLength > MAX_AUDIO_CHUNK || this.suspended || this.context.state !== 'running') return false;
+    const count = data.byteLength / 2;
+    const now = this.context.currentTime;
+    const duration = count / PLAYBACK_RATE;
+    if (Math.max(this.cursor-now,0)*1000 + duration*1000 > MAX_QUEUED_MS) return false;
+    const cursor = Math.max(this.cursor,now + (this.cursor <= now ? WARMUP_LEAD : 0));
+    const source = this.context.createBufferSource();
+    const buffer = this.context.createBuffer(1,count,PLAYBACK_RATE);
+    const samples = buffer.getChannelData(0);
+    const view = new DataView(data);
+    for (let i = 0; i < count; i++) samples[i] = view.getInt16(i * 2,true) / 32768;
+    source.buffer = buffer;
+    source.connect(this.context.destination);
+    this.nodes.add(source);
+    source.onended = () => {
+      this.nodes.delete(source);
+      source.disconnect();
+    };
+    try { source.start(cursor); } catch {
+      this.nodes.delete(source);
+      source.disconnect();
+      return false;
+    }
+    this.cursor = cursor + duration;
+    this.echoUntil = this.cursor + ECHO_TAIL;
+    notify(this.onActivity,this.echoUntil);
+    return true;
+  }
+
+  isAudible() {
+    return !this.suspended && this.context.currentTime < this.echoUntil;
+  }
+
+  silence() {
+    for (const source of this.nodes) {
+      source.onended = null;
+      try { source.stop(); } catch {}
+      try { source.disconnect(); } catch {}
+    }
+    this.nodes.clear();
+    this.cursor = this.echoUntil = 0;
+  }
+
+  setSuspended(value) {
+    this.suspended = value === true;
+    if (this.suspended) this.silence();
+  }
+}
+
+/**
+ * One browser participant per instance. Recreate a room rather than trying to
+ * reconnect a partial session. Invoke start from an explicit user gesture:
+ * it first unlocks sound and sends the user's affirmative consent, then mics
+ * are opened only after both members are ready.
+ */
+export function createRealtimeClient({
+  relay,member,onState,onTranscript,onError,onMetrics,
+  echoGuard = true, websocket = globalThis.WebSocket,
+  audioContext = globalThis.AudioContext || globalThis.webkitAudioContext,
+  mediaDevices = globalThis.navigator?.mediaDevices,
+  AudioWorkletNodeImpl = globalThis.AudioWorkletNode,
+}={}) {
+  const origin = relayOrigin(relay);
+  const auth = memberOf(member);
+  let socket, context, player, stream, input, capture, sink, echoTimer, readyTimer, sessionTimer;
+  let requested, up, muted, listening, playbackPaused, forwardGate, epoch;
+  let phase = 'idle', mode = null;
+  let closed = false, gateGeneration = 0;
+  let requests = 0, received = 0, droppedInput = 0, droppedOutput = 0;
+  requested = up = muted = listening = playbackPaused = forwardGate = false;
+  epoch = 0;
+
+  function snapshot() {
+    return {phase,role:auth.role,peerReady:up,muted,receiving:listening,
+      capturing:forwardGate,playbackPaused,code:auth.code,mode};
+  }
+  function transition(next) {
+    phase = next;
+    notify(onState,snapshot());
+  }
+  function say(data) {
+    if (socket?.readyState !== 1) return false;
+    try { socket.send(JSON.stringify(data)); return true; } catch { return false; }
+  }
+  function metrics() {
+    notify(onMetrics,{sentFrames:requests,receivedChunks:received,droppedInput,droppedOutput});
+  }
+  function canCapture() {
+    return !closed && up && !muted && !!capture && context?.state === 'running' &&
+      !(echoGuard && player?.isAudible());
+  }
+  function updateGate() {
+    const next = canCapture();
+    if (next === forwardGate) return;
+    forwardGate = next;
+    try { capture?.port.postMessage({type:'gate',open:forwardGate,generation:++gateGeneration}); } catch {}
+    notify(onState,snapshot());
+  }
+  function echoActivity(until) {
+    listening = true;
+    updateGate();
+    notify(onState,snapshot());
+    clearTimeout(echoTimer);
+    echoTimer = setTimeout(() => {
+      if (closed) return;
+      if (player?.isAudible()) { echoActivity(player.echoUntil); return; }
+      listening = false;
+      updateGate();
+      notify(onState,snapshot());
+    },Math.max(0,(until-context.currentTime)*1000) + 5);
+  }
+  function finish(reason,{signal=false}={}) {
+    if (closed) return;
+    closed = true;
+    epoch++;
+    up = false;
+    listening = false;
+    forwardGate = false;
+    clearTimeout(echoTimer);
+    clearTimeout(readyTimer);
+    clearTimeout(sessionTimer);
+    if (signal) say({type:'stop'});
+    if (capture) {
+      try { capture.port.postMessage({type:'gate',open:false,generation:++gateGeneration}); } catch {}
+      capture.port.onmessage = null;
+      try { capture.disconnect(); capture.port.close(); } catch {}
+    }
+    try { input?.disconnect(); sink?.disconnect(); } catch {}
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    player?.silence();
+    try { if (socket?.readyState < 2) socket.close(1000,'ended'); } catch {}
+    void context?.close().catch(() => {});
+    transition(reason === 'stopped' ? 'ended' : 'error');
+    if (reason !== 'stopped') notify(onError,new RealtimeError(reason));
+  }
+  async function receiveReady(data) {
+    if (closed || up) return;
+    if (data.role !== auth.role || data.audioMode !== 'pcm16' ||
+      data.inputRate !== CAPTURE_RATE || data.outputRate !== PLAYBACK_RATE ||
+      !['mock','alibaba'].includes(data.mode)) {
+      finish('relay_audio_format_invalid'); return;
+    }
+    mode = data.mode;
+    up = true;
+    // The connect deadline also bounds any outstanding capture grant. When
+    // teardown wins the race, the late permission result is stopped below.
+    const current = epoch;
+    transition('requesting_microphone');
+    try {
+      const obtained = await mediaDevices.getUserMedia({audio:{
+        echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,
+      },video:false});
+      if (closed || epoch !== current) {
+        for (const track of obtained.getTracks()) track.stop();
+        return;
+      }
+      stream = obtained;
+      const tracks = stream.getAudioTracks();
+      if (!tracks.length) throw new Error('no audio track');
+      for (const track of tracks) {
+        track.enabled = !muted;
+        track.addEventListener('ended',() => finish('microphone_stopped',{signal:true}),{once:true});
+      }
+      capture = new AudioWorkletNodeImpl(context,'fair-realtime-capture',{
+        numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,
+        channelCountMode:'explicit',channelInterpretation:'speakers',
+      });
+      capture.onprocessorerror = () => finish('audio_capture_failed',{signal:true});
+      capture.port.onmessage = event => {
+        const {frame,generation} = event.data ?? {};
+        if (!canCapture() || socket?.readyState !== 1 || generation !== gateGeneration ||
+          !(frame instanceof ArrayBuffer) || frame.byteLength !== FRAME_BYTES) return;
+        if (socket.bufferedAmount > MAX_SOCKET_BACKLOG) {
+          droppedInput++;
+          metrics();
+          return;
+        }
+        try {
+          socket.send(frame);
+          requests++;
+        } catch { finish('relay_disconnected'); }
+      };
+      input = context.createMediaStreamSource(stream);
+      sink = context.createGain();
+      sink.gain.value = 0;
+      input.connect(capture);
+      capture.connect(sink);
+      sink.connect(context.destination);
+      clearTimeout(readyTimer);
+      transition('live');
+      updateGate();
+    } catch {
+      if (closed || epoch !== current) return;
+      finish('microphone_unavailable',{signal:true});
+    }
+  }
+  function receive(event) {
+    if (closed) return;
+    const data = event.data;
+    if (data instanceof ArrayBuffer) {
+      // Nothing audible until the relay verifies both members and the sender
+      // has actually landed in this authenticated room.
+      if (!up || playbackPaused) return;
+      if (player.enqueue(data)) received++; else droppedOutput++;
+      metrics();
+      return;
+    }
+    if (typeof data !== 'string' || data.length > 24576) return;
+    let packet;
+    try { packet = JSON.parse(data); } catch { return; }
+    if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
+    if (packet.type === 'ready') { void receiveReady(packet); return; }
+    if (packet.type === 'peer') {
+      if (packet.ready === false) {
+        if (up) finish('peer_disconnected',{signal:true});
+        else transition('waiting_for_peer');
+      }
+      return;
+    }
+    if (packet.type === 'error') {
+      finish(CONTROL.test(packet.code ?? '') ? packet.code : 'relay_error'); return;
+    }
+    if (packet.type === 'ended' || packet.type === 'stopped' || packet.type === 'stop') {
+      finish('stopped'); return;
+    }
+    if (up && packet.type === 'transcript' && ['source','translation'].includes(packet.kind) &&
+      ROLES.has(packet.source) && typeof packet.text === 'string' && packet.text.length <= 12000 &&
+      typeof packet.final === 'boolean' && typeof packet.turnId === 'string' &&
+      /^[A-Za-z0-9_.:-]{1,120}$/.test(packet.turnId)) {
+      notify(onTranscript,{
+        kind:packet.kind,source:packet.source,text:packet.text,final:packet.final,turnId:packet.turnId,
+      });
+    }
+  }
+  async function start() {
+    if (requested || closed) return;
+    requested = true;
+    if (!websocket || !audioContext || !mediaDevices?.getUserMedia || !AudioWorkletNodeImpl) {
+      finish('realtime_not_supported'); return;
+    }
+    // Locally bounded even if audio setup or the relay never settles.
+    readyTimer = setTimeout(() => finish('realtime_start_timeout',{signal:true}),120000);
+    try {
+      context = new audioContext({latencyHint:'interactive'});
+      player = new Pcm24Player(context,{onActivity:echoActivity});
+      context.onstatechange = () => {
+        // Do not display a live microphone while the OS has suspended audio
+        // (for example an incoming phone call). Avoid silent automatic resume.
+        if (!closed && phase === 'live' && context.state !== 'running') {
+          finish('audio_context_interrupted',{signal:true});
+        } else updateGate();
+      };
+      // No await before resume; mobile Safari requires directly using the tap.
+      const unlocking = context.resume();
+      transition('preparing_audio');
+      await unlocking;
+      if (closed) return;
+      if (context.state !== 'running' || !context.audioWorklet?.addModule) {
+        finish('audio_playback_locked'); return;
+      }
+      await context.audioWorklet.addModule(WORKLET_URL.href);
+      if (closed) return;
+      const wsUrl = new URL('/rt/ws',origin);
+      wsUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new websocket(wsUrl);
+      socket.binaryType = 'arraybuffer';
+      socket.addEventListener('open',() => {
+        if (closed) return;
+        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true})) {
+          finish('relay_disconnected');return;
+        }
+        transition('waiting_for_peer');
+      });
+      socket.addEventListener('message',receive);
+      socket.addEventListener('error',() => { if (!closed) finish('relay_disconnected'); });
+      socket.addEventListener('close',event => {
+        if (closed) return;
+        finish(event.code === 1000 ? 'stopped' : 'relay_disconnected');
+      });
+      sessionTimer = setTimeout(() => finish('stopped',{signal:true}),15 * 60 * 1000);
+      transition('connecting');
+    } catch {
+      if (!closed) finish('realtime_audio_unavailable');
+    }
+  }
+  function setMuted(value) {
+    if (closed) return;
+    muted = value === true;
+    for (const track of stream?.getAudioTracks() ?? []) track.enabled = !muted;
+    if (up) say({type:'mute',muted});
+    updateGate();
+    notify(onState,snapshot());
+  }
+  function setPlaybackPaused(value) {
+    if (closed) return;
+    playbackPaused = value === true;
+    player?.setSuspended(playbackPaused);
+    if (playbackPaused) { clearTimeout(echoTimer); listening = false; }
+    updateGate();
+    notify(onState,snapshot());
+  }
+
+  return Object.freeze({start,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
+}

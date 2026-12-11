@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f6">
+  <meta name="description" content="English–Mandarin turn-by-turn interpretation for an in-person job fair conversation.">
+  <title>Fair Interpreter · 招聘会口译</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./app-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./preview.mjs" type="module"></script>
+  <script src="./live-ui.mjs" type="module"></script>
+  <meta name="fair-relay-origin" content="">
+  <script src="./app.js" type="module"></script>
+  <script src="./followup.mjs" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-en="Skip to interpreter" data-zh="跳到口译工具">Skip to interpreter</a>
+  <div class="app-shell">
+    <header class="topbar">
+      <h1 class="brand"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2m4.5-6v10M12 3v18m4.5-13v8M21 10v4" stroke-width="2.8"/></svg></span><span data-en="Interpreter" data-zh="招聘会口译">Interpreter</span></h1>
+      <span class="mode"><span id="mode-label">…</span></span>
+      <button type="button" class="icon-button" data-sheet="settings-sheet" aria-haspopup="dialog" aria-controls="settings-sheet" aria-label="Settings · Language" data-label-en="Settings · Language" data-label-zh="设置 · 界面语言"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
+    </header>
+    <main id="main">
+      <div class="direction" role="group" aria-label="Who is speaking? / 现在谁在说话？">
+        <button id="source-en" type="button" aria-pressed="true" aria-label="English to Mandarin" data-label-en="English to Mandarin" data-label-zh="英语翻译成普通话"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2m4.5-6v10M12 3v18m4.5-13v8M21 10v4" stroke-width="2.8"/></svg><span lang="en">English</span></button>
+        <svg class="icon direction-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>
+        <button id="source-zh" type="button" aria-pressed="false" aria-label="Mandarin to English" data-label-en="Mandarin to English" data-label-zh="普通话翻译成英语"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2m4.5-6v10M12 3v18m4.5-13v8M21 10v4" stroke-width="2.8"/></svg><span lang="zh-Hans">普通话</span></button>
+      </div>
+
+      <section class="stage" aria-labelledby="transcript-heading">
+        <h2 id="transcript-heading" class="sr-only" data-en="Conversation" data-zh="双语对话">Conversation</h2>
+        <div class="stage-text">
+          <div id="transcript" class="turns" role="log" aria-labelledby="transcript-heading" aria-live="polite" aria-relevant="additions text" tabindex="0"></div>
+          <div id="idle-stage">
+            <p class="eyebrow"><span lang="en">Opening line</span><span lang="zh-Hans">开场白</span></p>
+            <p id="stage-title" class="translated" lang="zh-Hans"><span>您好！我们可以用</span><span>翻译软件交流吗？</span></p>
+            <p id="stage-subtitle" class="original" lang="en">Hello! Can we use this app to talk?</p>
+          </div>
+        </div>
+        <div class="read-actions">
+          <button type="button" data-sheet="present-sheet" aria-haspopup="dialog" aria-controls="present-sheet" class="present-button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3M4 16v3a1 1 0 0 0 1 1h3"/><path d="M8 9h8m-4 0v6m-2.5 0h5"/></svg><span data-en="Show full screen" data-zh="全屏展示">Show full screen</span></button>
+          <button type="button" id="play-last" class="icon-button" aria-label="Play translation" data-label-en="Play translation" data-label-zh="播放译文" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4.5 4.5 0 0 1 0 6m2.8-9a8.5 8.5 0 0 1 0 12"/></svg></button>
+        </div>
+      </section>
+
+      <div class="console">
+        <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="talk-controls">
+          <button type="button" data-sheet="type-sheet" aria-haspopup="dialog" aria-controls="type-sheet" class="side-action"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="3"/><path d="M5.5 9h.01M9.8 9h.01M14.2 9h.01M18.5 9h.01M5.5 12h.01M9.8 12h.01M14.2 12h.01M18.5 12h.01M8 15.4h8"/></svg><span data-en="Type" data-zh="输入">Type</span></button>
+          <div class="center-action">
+            <svg aria-hidden="true" class="signal" viewBox="0 0 328 60" stroke="currentColor" stroke-linecap="round" stroke-width="3.5"><path d="M2 29v2" opacity="0.23"/><path d="M8 28.5v3" opacity="0.25"/><path d="M14 28.5v3" opacity="0.25"/><path d="M20 27v6" opacity="0.30"/><path d="M26 25.5v9" opacity="0.34"/><path d="M32 23v14" opacity="0.42"/><path d="M38 24.5v11" opacity="0.38"/><path d="M44 26.5v7" opacity="0.31"/><path d="M50 28v4" opacity="0.26"/><path d="M56 26.5v7" opacity="0.31"/><path d="M62 23v14" opacity="0.42"/><path d="M68 19.5v21" opacity="0.54"/><path d="M74 17v26" opacity="0.62"/><path d="M80 13v34" opacity="0.74"/><path d="M86 17.5v25" opacity="0.60"/><path d="M92 23v14" opacity="0.42"/><path d="M98 26v8" opacity="0.33"/><path d="M104 27.5v5" opacity="0.28"/><path d="M110 25.5v9" opacity="0.34"/><path d="M116 22.5v15" opacity="0.44"/><path d="M122 16.5v27" opacity="0.63"/><path d="M128 8.5v43" opacity="0.89"/><path d="M134 0v60" opacity="0.94"/><path d="M140 5.5v49" opacity="0.94"/><path d="M146 11.5v37" opacity="0.79"/><path d="M152 17v26" opacity="0.62"/><path d="M158 22.5v15" opacity="0.44"/><path d="M164 26.5v7" opacity="0.31"/><path d="M170 28v4" opacity="0.26"/><path d="M176 26.5v7" opacity="0.31"/><path d="M182 24.5v11" opacity="0.38"/><path d="M188 21v18" opacity="0.49"/><path d="M194 22.5v15" opacity="0.44"/><path d="M200 25.5v9" opacity="0.34"/><path d="M206 27.5v5" opacity="0.28"/><path d="M212 27v6" opacity="0.30"/><path d="M218 23.5v13" opacity="0.41"/><path d="M224 17.5v25" opacity="0.60"/><path d="M230 6.5v47" opacity="0.94"/><path d="M236 1v58" opacity="0.94"/><path d="M242 10v40" opacity="0.84"/><path d="M248 15.5v29" opacity="0.66"/><path d="M254 19v22" opacity="0.55"/><path d="M260 24v12" opacity="0.39"/><path d="M266 25.5v9" opacity="0.34"/><path d="M272 27v6" opacity="0.30"/><path d="M278 26v8" opacity="0.33"/><path d="M284 22v16" opacity="0.46"/><path d="M290 17.5v25" opacity="0.60"/><path d="M296 20.5v19" opacity="0.50"/><path d="M302 23v14" opacity="0.42"/><path d="M308 26v8" opacity="0.33"/><path d="M314 28v4" opacity="0.26"/><path d="M320 28.5v3" opacity="0.25"/><path d="M326 29v2" opacity="0.23"/></svg>
+            <button id="talk-action" type="button" class="talk-button" aria-labelledby="talk-label">
+              <span class="orb"><svg class="icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg><svg class="icon demo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5.1a1.1 1.1 0 0 1 1.7-.9l11 6.9a1.1 1.1 0 0 1 0 1.8l-11 6.9a1.1 1.1 0 0 1-1.7-.9z" fill="currentColor" stroke="none"/></svg><svg class="icon live-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.3" y="2.5" width="7.4" height="12.5" rx="3.7"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3.5M9 21.5h6"/></svg><svg class="icon offline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 15H9l-5 4v-5a3.5 3.5 0 0 1-1.5-3V7a4 4 0 0 1 4-4H16a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4Z"/><path d="M9 18h6l5 3v-4m-13-8h.1M11.3 9h.1m4.2 0h.1"/></svg></span>
+              <span id="talk-label">…</span>
+            </button>
+            <button id="mic-start" type="button" class="talk-button" hidden disabled>
+              <span class="orb"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.3" y="2.5" width="7.4" height="12.5" rx="3.7"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3.5M9 21.5h6"/></svg></span>
+              <span data-en="Tap to talk" data-zh="点击说话">Tap to talk</span>
+            </button>
+            <button id="mic-stop" type="button" class="talk-button" hidden disabled>
+              <span class="orb"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg></span>
+              <span data-mic-stop-label data-en="Stop &amp; translate" data-zh="停止并翻译">Stop &amp; translate</span>
+            </button>
+          </div>
+          <button type="button" data-sheet="phrases" aria-haspopup="dialog" aria-controls="phrases" class="side-action"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 15H9l-5 4v-5a3.5 3.5 0 0 1-1.5-3V7a4 4 0 0 1 4-4H16a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4Z"/><path d="M9 18h6l5 3v-4m-13-8h.1M11.3 9h.1m4.2 0h.1"/></svg><span data-en="Phrases" data-zh="常用语">Phrases</span></button>
+        </div>
+      </div>
+    </main>
+
+    <nav class="tools" aria-label="Conversation tools / 对话工具">
+      <button id="realtime-open" type="button" data-sheet="realtime-sheet" aria-haspopup="dialog" aria-controls="realtime-sheet">
+       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 11v2m4.5-6v10M12 3v18m4.5-13v8M21 10v4"/></svg>
+       <span data-en="Realtime" data-zh="实时">Realtime</span>
+      </button>
+      <button type="button" data-sheet="room-sheet" aria-haspopup="dialog" aria-controls="room-sheet" id="room-heading" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3H3v5m5-5H4m17 5V3h-5m0 18h5v-5M3 16v5h5"/><rect x="7" y="7" width="3" height="3" rx=".4"/><rect x="14" y="7" width="3" height="3" rx=".4"/><rect x="7" y="14" width="3" height="3" rx=".4"/><path d="M14 14h3v3m-3 0h.01"/></svg><span data-en="Pair" data-zh="配对">Pair</span></button>
+      <button type="button" data-sheet="resume-sheet" aria-haspopup="dialog" aria-controls="resume-sheet"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M5.6 16a3.8 3.8 0 0 1 6.8 0m2-6h3m-3 4h3"/></svg><span data-en="Résumé" data-zh="简历">Résumé</span></button>
+      <button type="button" data-sheet="notes-sheet" aria-haspopup="dialog" aria-controls="notes-sheet"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6"/><path d="m16.9 3.4-8 8-.9 4.4 4.4-.9 8-8a2.5 2.5 0 0 0-3.5-3.5Z"/></svg><span data-en="Notes" data-zh="记录">Notes</span></button>
+      <button type="button" data-sheet="consent-sheet" aria-haspopup="dialog" aria-controls="consent-sheet"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2C9 4 6.4 4.6 4 5v6c0 4.2 2.4 7.6 8 11 5.6-3.4 8-6.8 8-11V5c-2.4-.4-5-1-8-3Z"/><path d="m8.5 11.8 2.4 2.4 4.6-5"/></svg><span data-en="Privacy" data-zh="隐私">Privacy</span></button>
+    </nav>
+  </div>
+
+  <dialog id="type-sheet" class="sheet" aria-labelledby="type-sheet-title">
+    <header class="sheet-head">
+      <h2 id="type-sheet-title" data-en="Type a turn" data-zh="输入一句话">Type a turn</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <label class="sr-only" for="typed-text"><span data-en="Enter a short phrase" data-zh="输入短句">Enter a short phrase</span></label>
+      <textarea id="typed-text" rows="4" maxlength="1000" dir="auto" placeholder="Type a sentence…" data-en="Type a sentence…" data-zh="请输入一句话…"></textarea>
+      <button type="button" class="button button-primary" id="translate" disabled data-en="Translate text" data-zh="翻译文字">Translate text</button>
+      <button type="button" data-sheet="consent-sheet" aria-haspopup="dialog" aria-controls="consent-sheet" class="text-button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2C9 4 6.4 4.6 4 5v6c0 4.2 2.4 7.6 8 11 5.6-3.4 8-6.8 8-11V5c-2.4-.4-5-1-8-3Z"/><path d="m8.5 11.8 2.4 2.4 4.6-5"/></svg><span data-en="Review consent" data-zh="查看授权">Review consent</span></button>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="present-sheet" class="sheet present-sheet" aria-labelledby="present-sheet-title">
+    <header class="sheet-head">
+      <h2 id="present-sheet-title" data-en="Show full screen" data-zh="全屏展示">Show full screen</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <div class="presentation">
+        <p id="present-text" dir="auto"></p>
+        <p id="present-original" dir="auto"></p>
+      </div>
+      <button type="button" id="present-replay" class="button button-primary"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4.5 4.5 0 0 1 0 6m2.8-9a8.5 8.5 0 0 1 0 12"/></svg><span data-en="Play aloud" data-zh="播放语音">Play aloud</span></button>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="consent-sheet" class="sheet" aria-labelledby="consent-sheet-title">
+    <header class="sheet-head">
+      <h2 id="consent-sheet-title" data-en="Before you translate" data-zh="翻译前请确认">Before you translate</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <div class="notice">
+        <label class="check" for="consent">
+          <input type="checkbox" id="consent" aria-describedby="consent-detail">
+          <span data-en="I agree to translate these turns. On a shared phone, both speakers have agreed." data-zh="我同意翻译本次对话。若共用手机，双方均已同意。">I agree to translate these turns. On a shared phone, both speakers have agreed.</span>
+        </label>
+        <p id="consent-detail" class="muted small" data-en="The translation service may receive what you record or type. Don't include sensitive information." data-zh="翻译服务可能会接收录音或输入的文字。请勿提供敏感信息。">The translation service may receive what you record or type. Don't include sensitive information.</p>
+      </div>
+      <button type="button" class="button button-primary" id="consent-done" data-close data-en="Done" data-zh="完成">Done</button>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="phrases" class="sheet" aria-labelledby="phrases-title">
+    <header class="sheet-head">
+      <h2 id="phrases-title" data-en="Offline phrases" data-zh="离线常用语">Offline phrases</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <p class="small muted" data-en="Show the Chinese text if audio or internet is unavailable. Tap to try local playback." data-zh="无法联网或播放时，可直接展示中文。点击可尝试使用本机语音播放。">Show the Chinese text if audio or internet is unavailable. Tap to try local playback.</p>
+      <div class="option-list">
+        <button class="button quick-phrase" type="button" data-phrase="您好，我是国际学生。可以用这个工具交流吗？">
+          <span><span lang="zh-Hans">您好，我是国际学生。可以用这个工具交流吗？</span><em>Hi, I’m an international student. May we use this to talk?</em></span>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4.5 4.5 0 0 1 0 6m2.8-9a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
+        <button class="button quick-phrase" type="button" data-phrase="请问贵公司目前有哪些岗位在招聘？">
+          <span><span lang="zh-Hans">请问贵公司目前有哪些岗位在招聘？</span><em>Which roles are you hiring for?</em></span>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4.5 4.5 0 0 1 0 6m2.8-9a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
+        <button class="button quick-phrase" type="button" data-phrase="这是我的简历，请您看看。">
+          <span><span lang="zh-Hans">这是我的简历，请您看看。</span><em>Here’s my résumé.</em></span>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4.5 4.5 0 0 1 0 6m2.8-9a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
+        <button class="button quick-phrase" type="button" data-phrase="可以加您的微信，或者通过邮件跟进吗？">
+          <span><span lang="zh-Hans">可以加您的微信，或者通过邮件跟进吗？</span><em>May I follow up on WeChat or by email?</em></span>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4.5 4.5 0 0 1 0 6m2.8-9a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
+      </div>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="resume-sheet" class="sheet" aria-labelledby="resume-sheet-title">
+    <header class="sheet-head">
+      <h2 id="resume-sheet-title" data-en="Show your résumé" data-zh="展示简历">Show your résumé</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <div class="field">
+        <label for="resume-file" data-en="Choose a PDF" data-zh="选择 PDF 简历">Choose a PDF</label>
+        <input id="resume-file" type="file" accept="application/pdf,.pdf">
+        <p class="small muted" data-en="The file stays on this phone. For contact details, ask directly and exchange them in person." data-zh="文件仅保留在这部手机上。如需联系方式，请征得同意后当面交换。">The file stays on this phone. For contact details, ask directly and exchange them in person.</p>
+      </div>
+      <div class="actions field-actions">
+        <a id="resume-link" class="button" target="_blank" rel="noopener noreferrer" hidden data-en="Open résumé" data-zh="打开简历">Open résumé</a>
+      </div>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="room-sheet" class="sheet" aria-labelledby="room-sheet-title">
+    <header class="sheet-head">
+      <h2 id="room-sheet-title" data-en="Pair two phones" data-zh="双机配对">Pair two phones</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <p class="small muted field" data-en="Start a room as the English speaker. On the recruiter’s phone, open the same site or use the shared link, join, and choose 中文." data-zh="英语使用者先创建房间。招聘方在另一部手机打开同一页面或分享链接，加入后选择简体中文。">Start a room as the English speaker. On the recruiter’s phone, open the same site or use the shared link, join, and choose 中文.</p>
+      <div class="field">
+        <label for="room-code" data-en="Room code" data-zh="房间代码">Room code</label>
+        <input id="room-code" type="text" minlength="8" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="none">
+      </div>
+      <div class="actions field-actions">
+        <button id="room-create" type="button" class="button button-primary" data-en="Create room" data-zh="创建房间">Create room</button>
+        <button id="room-join" type="button" class="button" data-en="Join room" data-zh="加入房间">Join room</button>
+        <button id="room-share" type="button" class="button" disabled data-en="Share join link" data-zh="分享加入链接">Share join link</button>
+      </div>
+      <div class="join-output">
+        <p id="room-status" class="status small muted" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div id="room-qr" hidden></div>
+      </div>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="notes-sheet" class="sheet" aria-labelledby="notes-sheet-title">
+    <header class="sheet-head">
+      <h2 id="notes-sheet-title" data-en="Conversation notes" data-zh="对话记录">Conversation notes</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <div class="actions">
+        <button id="finish" type="button" class="button" data-en="Finish &amp; review" data-zh="结束并查看对话">Finish &amp; review</button>
+        <button id="clear" type="button" class="button button-danger" data-en="Clear session" data-zh="清空对话">Clear session</button>
+      </div>
+      <details id="followup" class="conversation-disclosure">
+        <summary data-en="Make a short follow-up (optional)" data-zh="制作简短跟进记录（可选）">Make a short follow-up (optional)</summary>
+        <p class="small muted field" data-en="Add only details you confirmed together. This stays on this page until cleared or reloaded. Nothing is sent automatically." data-zh="仅填写双方已确认的内容。内容仅在此页面保留，清空或刷新后即移除，不会自动发送。">Add only details you confirmed together. This stays on this page until cleared or reloaded. Nothing is sent automatically.</p>
+        <div class="followup-grid">
+          <div class="field">
+            <label for="followup-company" data-en="Company" data-zh="公司">Company</label>
+            <input id="followup-company" type="text" dir="auto" maxlength="100" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="followup-role" data-en="Exact role" data-zh="具体岗位">Exact role</label>
+            <input id="followup-role" type="text" dir="auto" maxlength="120" autocomplete="off">
+          </div>
+          <div class="field followup-wide">
+            <label for="followup-highlights" data-en="What we discussed" data-zh="讨论要点">What we discussed</label>
+            <textarea id="followup-highlights" rows="2" dir="auto" maxlength="280" autocomplete="off"></textarea>
+          </div>
+          <div class="field followup-wide">
+            <label for="followup-next" data-en="Agreed next step" data-zh="商定的下一步">Agreed next step</label>
+            <textarea id="followup-next" rows="2" dir="auto" maxlength="220" autocomplete="off"></textarea>
+          </div>
+        </div>
+        <div class="notice field">
+          <label class="check" for="followup-contact-ok">
+            <input type="checkbox" id="followup-contact-ok" autocomplete="off" aria-describedby="followup-contact-hint">
+            <span data-en="The recruiter agreed that I can note their contact details." data-zh="招聘方已同意我在此记录其联系方式。">The recruiter agreed that I can note their contact details.</span>
+          </label>
+          <p id="followup-contact-hint" class="small muted" data-en="Optional, for your reference only. Contact details are not added to the draft." data-zh="可选，仅供自己参考。联系方式不会添加到草稿。">Optional, for your reference only. Contact details are not added to the draft.</p>
+          <div id="followup-contacts" class="followup-grid" hidden>
+            <div class="field">
+              <label for="followup-wechat" data-en="WeChat ID" data-zh="微信号">WeChat ID</label>
+              <input id="followup-wechat" type="text" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" disabled>
+            </div>
+            <div class="field">
+              <label for="followup-email" data-en="Email address" data-zh="邮箱地址">Email address</label>
+              <input id="followup-email" type="email" maxlength="160" autocomplete="off" autocapitalize="none" spellcheck="false" disabled>
+            </div>
+          </div>
+        </div>
+        <div class="actions field-actions">
+          <button id="followup-recap" type="button" class="button button-primary" data-en="Make short recap" data-zh="生成简短摘要">Make short recap</button>
+          <button id="followup-draft-wechat" type="button" class="button" data-en="Draft WeChat text" data-zh="制作微信草稿">Draft WeChat text</button>
+          <button id="followup-draft-email" type="button" class="button" data-en="Draft email text" data-zh="制作邮件草稿">Draft email text</button>
+        </div>
+        <div id="followup-preview" class="field followup-preview" hidden>
+          <label for="followup-text" data-en="Local draft to review" data-zh="本地草稿（请先核对）">Local draft to review</label>
+          <textarea id="followup-text" rows="6" readonly dir="auto" autocomplete="off"></textarea>
+          <label class="check" for="followup-reviewed">
+            <input type="checkbox" id="followup-reviewed" autocomplete="off">
+            <span data-en="I checked this text and have permission to share it." data-zh="我已核对内容，并已获得同意分享。">I checked this text and have permission to share it.</span>
+          </label>
+          <div class="actions">
+            <button id="followup-copy" type="button" class="button" disabled data-en="Copy reviewed draft" data-zh="复制已核对的草稿">Copy reviewed draft</button>
+          </div>
+        </div>
+        <p id="followup-status" class="status small muted" role="status" aria-live="polite" aria-atomic="true"></p>
+      </details>
+      <details class="conversation-disclosure">
+        <summary data-en="Full transcript notes (optional)" data-zh="完整对话记录（可选）">Full transcript notes (optional)</summary>
+        <div class="field">
+          <label for="summary" data-en="Full conversation notes" data-zh="完整对话记录">Full conversation notes</label>
+          <textarea id="summary" rows="3" readonly dir="auto"></textarea>
+        </div>
+        <div class="actions field-actions">
+          <button id="copy-summary" type="button" class="button" disabled data-en="Copy full transcript" data-zh="复制完整对话记录">Copy full transcript</button>
+        </div>
+      </details>
+      <p class="small muted" data-en="Ask before sharing; this app doesn’t send anything. “Clear session” also clears follow-up details on this page." data-zh="分享前请征得同意。本工具不会自动发送内容。“清空对话”也会移除此页面的跟进信息。">Ask before sharing; this app doesn’t send anything. “Clear session” also clears follow-up details on this page.</p>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="settings-sheet" class="sheet" aria-labelledby="settings-sheet-title">
+    <header class="sheet-head">
+      <h2 id="settings-sheet-title" data-en="Settings" data-zh="设置">Settings</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close" data-label-en="Close" data-label-zh="关闭"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <section class="sheet-body">
+      <h3 data-en="Interface language" data-zh="界面语言">Interface language</h3>
+      <div class="language-switch" role="group" aria-label="Interface language / 界面语言">
+        <button id="lang-en" type="button" lang="en" aria-pressed="true">English</button>
+        <button id="lang-zh" type="button" lang="zh-Hans" aria-pressed="false">简体中文</button>
+      </div>
+      <details class="host-setup">
+        <summary data-en="Host setup (live mode only)" data-zh="主持人设置（仅限在线模式）">Host setup (live mode only)</summary>
+        <div class="field">
+          <label for="access-code" data-en="Private host code" data-zh="主持人专用代码">Private host code</label>
+          <input id="access-code" type="password" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="access-code-hint">
+          <p id="access-code-hint" class="small muted" data-en="This is the app’s host code, not an API key. Do not share it with a guest; use the room link or room code." data-zh="请输入本工具的主持人代码，不是 API 密钥。请勿分享此代码；邀请对方时请使用房间链接或房间代码。">This is the app’s host code, not an API key. Do not share it with a guest; use the room link or room code.</p>
+        </div>
+      </details>
+      <p class="small muted" data-en="Machine translation can make mistakes. Confirm names, numbers and important details together." data-zh="机器翻译可能有误。请当面确认姓名、数字和其他重要信息。">Machine translation can make mistakes. Confirm names, numbers and important details together.</p>
+      <p class="small sheet-status" role="status" data-sheet-status></p>
+    </section>
+  </dialog>
+
+  <dialog id="realtime-sheet" class="sheet" aria-labelledby="realtime-title">
+    <header class="sheet-head"><h2 id="realtime-title">Live conversation · 实时口译</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close">×</button></header>
+    <section class="sheet-body">
+      <p id="realtime-status" role="status">Checking relay configuration…</p>
+      <div id="realtime-setup" hidden>
+       <details><summary>Host setup · 主持人设置</summary>
+        <label for="realtime-access">Private relay access code (not your Alibaba key)</label>
+        <input id="realtime-access" type="password" autocomplete="off" spellcheck="false">
+        <button id="realtime-create" type="button" class="button">Start as English · 我说英语</button>
+       </details>
+       <label for="realtime-code">Room code · 房间代码</label>
+       <input id="realtime-code" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+       <button id="realtime-join" type="button" class="button">Join as Mandarin · 我说普通话</button>
+      </div>
+      <p><a id="realtime-invite" hidden rel="noreferrer">Open invite link · 邀请链接</a></p>
+      <div id="realtime-qr"></div>
+      <button id="realtime-copy" type="button" class="button" hidden>Copy invite · 复制邀请</button>
+      <section id="realtime-controls" hidden aria-label="Live conversation controls">
+        <label><input id="realtime-consent" type="checkbox"> I agree to stream my voice to Alibaba for translation and share the result with the other phone. 我同意将语音发送给阿里云翻译，并将译文分享给对方。</label>
+         <label><input id="realtime-headphones" type="checkbox"> Both people are using headphones (allow simultaneous speech) · 双方均戴耳机（允许同时说话）</label>
+        <button id="realtime-start" type="button" class="button button-primary" disabled>Connect mic · 连接麦克风</button>
+        <button id="realtime-mute" type="button" class="button" disabled>Mute · 静音</button>
+        <button id="realtime-stop" type="button" class="button button-danger" disabled>End · 结束</button>
+      </section>
+      <div id="realtime-caption" class="turns" aria-live="polite" aria-label="Realtime captions"></div>
+    </section>
+  </dialog>
+</body>
+</html>
