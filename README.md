@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=12#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=13#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -52,3 +52,5 @@ Enter confirmed discussion points to make an editable follow-up draft. The app d
 In the host lobby, enter the private host code and choose **Check Qwen connection** first. To verify the deployed workspace as well, use **Audio & connection tests** → **Compare & check Qwen** with the Beijing Base URL. Only its workspace label is compared after host authentication. It never selects the destination. A mismatch stops before contacting Alibaba. The check opens one provider socket, configures the selected model and closes after confirmation, without sending audio. The check has a separate cap of 12 per UTC day. Provider terms apply. Only the billable two-way sample checks synthesized audio. Neither check enables the microphone.
 
 The bell controls local arrival and departure tones. They play when the other phone connects and when the joined session ends. In a call the host can use **Notes** to write private notes even without retaining captions. Both people must agree to save captions for automatic highlights. The notebook selects speaker quotes and possible follow-up items locally, without sending the transcript to another model. Review wording against the full transcript. Only confirmed points enter the draft. Save edited summaries with **Save notes**.
+
+When a Beijing API Host is supplied, the host check and New meeting both compare it with the Worker configuration. A mismatch stops before opening a room. The value is cleared on successful room creation. Only the Worker selects the upstream URL. A matching host confirms the workspace setting alone. Key access, model access and audio remain separate checks.

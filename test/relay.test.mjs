@@ -272,7 +272,7 @@ test('Qwen HTTP, DNS and session failures return safe distinct reasons',async t=
   const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'01234567'};
   let reply;
   t.mock.method(globalThis,'fetch',()=>reply());
-  for(const [status,code,expected] of [[401,'','key'],[403,'','forbidden'],[404,'ModelNotFound','model'],[400,'Endpoint.AccessDenied','workspace'],[429,'','quota'],[502,'private','http_502']]){
+  for(const [status,code,expected] of [[401,'','key'],[403,'','forbidden'],[404,'ModelNotFound','model'],[400,'Endpoint.AccessDenied','endpoint_denied'],[429,'','quota'],[502,'private','http_502']]){
     reply=()=>Response.json({code,message:JSON.stringify(env)},{status});
     assert.equal(await checkQwen(env,'omni'),'provider_'+expected);
   }
@@ -290,10 +290,10 @@ test('HTTP 400 distinguishes endpoint, model, gateway, protocol and unknown fail
   let body;
   const mock=t.mock.method(globalThis,'fetch',async()=>new Response(body,{status:400}));
   const cases=[
-    [JSON.stringify({code:'BadRequest.IllegalEndpoint',message:'private'}),'provider_workspace'],
+    [JSON.stringify({code:'BadRequest.IllegalEndpoint',message:'private'}),'provider_endpoint_invalid'],
     [JSON.stringify({error:{code:'invalid_request_error',message:'You must provide a model parameter.'}}),'provider_model_request'],
     [JSON.stringify({header:{error_code:'InvalidApiKey'}}),'provider_access'],
-    [JSON.stringify({Code:'InvalidParameter',Message:'业务空间异常'}),'provider_workspace'],
+    [JSON.stringify({Code:'InvalidParameter',Message:'业务空间异常'}),'provider_workspace_hint'],
     [JSON.stringify({code:'unknown',message:env.DASHSCOPE_API_KEY}),'provider_request_400'],
     ['<html>400 Bad Request</html>','provider_gateway_400'],
     ['Invalid Sec-WebSocket-Key','provider_ws_headers'],
@@ -306,4 +306,43 @@ test('HTTP 400 distinguishes endpoint, model, gateway, protocol and unknown fail
     assert.equal(await checkQwen(env,'omni'),expected);
   }
   assert.equal(mock.mock.callCount(),cases.length,'never retry with other credentials, models or hosts');
+});
+
+test('a mismatched host cannot create a paid room and comparisons require authentication',async t=>{
+  const {createRealtimeRoom}=await import('../docs/realtime-client.mjs');
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'01234567'};
+  const hub=new FairHub({storage:{sql:{exec(){return {toArray:()=>[]};}}}},env);
+  const calls=t.mock.method(globalThis,'fetch',()=>{throw Error('unexpected upstream call');});
+  const quota=t.mock.method(hub,'reserve',()=>false);
+  const fetchImpl=(url,options)=>hub.fetch(new Request(url,options));
+  const room=(workspace,accessCode=env.FAIR_ACCESS_CODE)=>createRealtimeRoom(base,{mode:'omni',accessCode,workspace,fetchImpl});
+  await assert.rejects(room('ws-other','00000000'),{code:'access_required'});
+  await assert.rejects(room('ws-other'),{code:'workspace_mismatch'});
+  await assert.rejects(room('ws-demo.ap-southeast-1.maas.aliyuncs.com'),{code:'workspace_format'});
+  assert.equal(hub.rooms.size,0);
+  try{
+    const member=await room('https://ws-demo.cn-beijing.maas.aliyuncs.com/compatible-mode/v1');
+    assert.equal(member.role,'en');
+    assert.ok(!JSON.stringify(member).includes('ws-demo'));
+    assert.equal(hub.rooms.size,1);
+    assert.equal(calls.mock.callCount(),0);
+    assert.equal(quota.mock.callCount(),0);
+  }finally{for(const room of hub.rooms.values())room.end();}
+});
+
+test('workspace routing, key and model permission errors remain distinct even with workspace in the message',async t=>{
+  const {checkQwen}=await import('../providers.mjs');
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'01234567'};
+  let reply;
+  t.mock.method(globalThis,'fetch',async()=>Response.json(reply,{status:400}));
+  for(const [code,expected] of [
+    ['WorkSpaceNotFound','workspace_missing'],['Workspace.AccessDenied','workspace_denied'],
+    ['Model.AccessDenied','model_denied'],['BadRequest.IllegalEndpoint','endpoint_invalid'],
+    ['Endpoint.AccessDenied','endpoint_denied'],['InvalidApiKey','access'],['BadRequest','workspace_hint']
+  ]){
+    reply={code,message:'Error in workspace ws-demo '+env.DASHSCOPE_API_KEY};
+    assert.equal(await checkQwen(env,'omni'),'provider_'+expected);
+  }
+  reply={code:'BadRequest',message:'The model is unavailable in this workspace.'};
+  assert.equal(await checkQwen(env,'omni'),'provider_model_request');
 });

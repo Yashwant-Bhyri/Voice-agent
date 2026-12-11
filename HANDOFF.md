@@ -1,6 +1,6 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=12#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=13#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
@@ -18,7 +18,7 @@ The deployed meeting UI has two participant tiles, active speaker indicators, el
 
 ## Engineering
 
-Run node --test test/*.test.mjs with Node 24. All 30 passed locally. Browser verification covered two joined Cloudflare clients, concurrent typed questions in both languages, synthetic English speech to Mandarin, PCM transport and teardown. Automated tests use simulated Alibaba endpoints. No real Alibaba call was made during verification.
+Run node --test test/*.test.mjs with Node 24. All 32 passed locally. Browser verification covered two joined Cloudflare clients, concurrent typed questions in both languages, synthetic English speech to Mandarin, PCM transport and teardown. Automated tests use simulated Alibaba endpoints. No real Alibaba call was made during verification.
 
 Main deploys the Worker (worker.mjs, providers.mjs, wrangler.toml), Pages gateway (gateway/build.mjs plus the INTERPRETER service binding), and GitHub Pages (docs). The Pages gateway is the preferred public address. Reuse the same site and browser for local data. An active Worker deployment can interrupt calls. The UI entry point is docs/meeting.mjs, audio is in docs/realtime-client.mjs and docs/pcm-worklet.mjs, diagnostics in docs/voice-check.mjs, and local storage in docs/notebook.mjs. See README.md for limits and privacy.
 
@@ -35,3 +35,7 @@ Production v10 reported meetingSeconds 1500 with qwenCheck enabled. The two-way 
 ## v12 · HTTP 400 before WebSocket upgrade
 
 The failing browser showed v9 UI with a newer relay error. The upstream HTTP 400 precedes session.created, model instructions and microphones. The exact cause is unconfirmed. The Worker uses the dedicated Beijing host for routing, omits the redundant workspace header and identifies the client with User-Agent. It categorizes bounded rejection bodies without exposing their contents. The lobby has a direct Check Qwen connection button. Under Audio & connection tests, the host can compare the exact Beijing Base URL from their console with the stored setting. Only the first host label goes to the relay, following host authentication. No change to the saved secrets or automatic fallback. Confirm a successful private check before attempting a paid paired session.
+
+## v13 · Workspace comparison
+
+The v12 error “Alibaba rejected this workspace” came from a live meeting. It did not prove the configured ID differed from the console. v13 separates explicit workspace, endpoint and model failures from a generic mention of a workspace. Compare the actual Beijing API Host in the host lobby. An optional comparison now also runs at room creation when this field is populated. A mismatch stops after host authentication and before any room, quota or provider use. Avoid changing keys based on an ambiguous message. Live provider verification requires a successful authenticated check and a separate two-way voice trial.

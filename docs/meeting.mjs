@@ -1,7 +1,7 @@
 import {notebook,openNotebook} from './notebook.mjs?v=11';
 import {meetingTones} from './buddy.mjs';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=10';
+import * as lib from './realtime-client.mjs?v=13';
 import {checkRelay} from './check.mjs';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -127,7 +127,13 @@ const errors={
   provider_key:'Alibaba returned 401. Check the Beijing API key in the Worker.',
   provider_forbidden:'Alibaba returned 403. Check model permissions, service activation and IP restrictions.',
   provider_missing:'Alibaba returned 404. Check the Beijing workspace host and model availability.',
-  provider_workspace:'Alibaba rejected this workspace. Compare its API Host with the Worker setting.',
+  provider_workspace:'The gateway reported a workspace issue. Check the Beijing key and model permissions.',
+  provider_workspace_hint:'HTTP 400 · The response mentions the workspace without identifying the cause.',
+  provider_workspace_missing:'Alibaba could not find the workspace. Check that it is active in Beijing.',
+  provider_workspace_denied:'Workspace access denied. Verify that the Worker key has access to this Beijing workspace.',
+  provider_endpoint_denied:'Endpoint access denied. Verify the Beijing workspace and access to the selected realtime model.',
+  provider_endpoint_invalid:'Alibaba rejected the endpoint. Verify the Beijing API Host and realtime route.',
+  provider_model_denied:'Model access denied. Check the selected realtime model permission for the Beijing API key.',
   provider_model:'Model unavailable. Check access to the selected realtime model in Beijing.',
   provider_runtime:'The Worker could not start the upstream socket. Check the Worker deployment.',
   provider_upgrade:'The Beijing endpoint did not accept a WebSocket connection.',
@@ -328,10 +334,12 @@ async function setup(host){
     await probing;
     if(mine!==epoch)return;
     const mode=$('engine').value;
-    const m=host?await lib.createRealtimeRoom(origin,{mode,accessCode:$('access').value.trim()}):
+    const workspace=host&&mode!=='cloud'?$('expected').value:'';
+    const m=host?await lib.createRealtimeRoom(origin,{mode,accessCode:$('access').value.trim(),workspace}):
       await lib.joinRealtimeRoom(origin,$('code').value.trim());
     if(mine!==epoch)return;
     if(!Object.hasOwn(names,m.mode))throw Error();
+    $('expected').value='';
     member=m;reviewId=null;clearTest();$('tests').open=false;
     $('headphones').checked=m.mode==='omni';
     $('savehint').textContent=host?'Save captions & meeting summary if my guest agrees':'允许主持人在其设备保存双方字幕和会议摘要（可选）';
@@ -481,6 +489,7 @@ async function testConnection(sample,probe=false,quick=false){
   $('result').textContent='';
   const result=quick?$('checkstatus'):$('result');
   let compared=false;
+  if(probe)info();
   busy=true;update();result.dataset.error='false';
   result.textContent=probe?'Checking the Beijing session…':sample?'Testing sample speech with '+names[mode]+'…':'Testing both directions…';
   try{
@@ -489,7 +498,8 @@ async function testConnection(sample,probe=false,quick=false){
     if(probe){
       const workspace=$('expected').value;
       compared=!!workspace.trim();
-      $('expected').value='';
+      if(!quick&&!compared)throw new lib.RealtimeError('workspace_format');
+      if(/^sk-/i.test(workspace.trim()))$('expected').value='';
       await lib.checkQwenConnection(origin,{mode,accessCode:$('access').value.trim(),workspace,signal:checkController.signal});
       if(mine===epoch)result.textContent=(compared?'Workspace matches. ':'')+names[mode]+' accepted the session settings. Test both voices next.';
     }else if(sample){
@@ -508,7 +518,17 @@ async function testConnection(sample,probe=false,quick=false){
     if(mine===epoch){
       result.dataset.error='true';
       const matched=compared&&/^provider_/.test(e?.code);
-      const advice=matched&&['provider_http_400','provider_gateway_400','provider_request_400'].includes(e?.code)
+      const alreadyCompared={
+        provider_workspace:'Verify the Beijing API key and workspace access in Model Studio.',
+        provider_workspace_missing:'Alibaba could not find that workspace. Check its status in Beijing Model Studio.',
+        provider_workspace_hint:'HTTP 400 · The gateway mentioned the workspace. Verify the API key’s region and realtime permissions.',
+        provider_endpoint_invalid:'Alibaba rejected the realtime route for that host. Check its availability in Beijing.',
+        provider_network:'The Worker could not reach Beijing. Check network availability.',
+        provider_dns:'The Worker could not resolve that Beijing hostname.',
+        provider_tls:'The secure connection to the Beijing host failed.'
+      };
+      const advice=matched&&Object.hasOwn(alreadyCompared,e.code)?alreadyCompared[e.code]:
+        matched&&['provider_http_400','provider_gateway_400','provider_request_400'].includes(e?.code)
         ?'HTTP 400 · '+({provider_gateway_400:'HTML response',provider_request_400:'Unrecognized provider response',provider_http_400:'No specific reason returned'})[e.code]+'. Confirm the key and realtime model access in this Beijing workspace.'
         :null;
       result.textContent=(matched?'Workspace matches. ':'')+(advice||message(e)||(sample?'Sample interrupted. Check both directions before retrying.':'Unable to complete the relay check. Try another network.'));

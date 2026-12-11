@@ -192,9 +192,10 @@ export class FairHub {
         if(!configured(this.env))return fail('configuration',503);
         const denial=this.authorizeHost(req.headers.get('X-Fair-Access-Code'));
         if(denial)return fail(denial,denial==='host_cooldown'?429:403);
+        // Compare only after authentication, before allocating any room or provider slot.
+        const expected=req.headers.get('X-Fair-Workspace');
+        if(expected&&workspaceId(expected)!==workspaceId(this.env.DASHSCOPE_WORKSPACE_ID))return fail('workspace_mismatch',409);
         if(path==='/rt/qwen-check'){
-          const expected=req.headers.get('X-Fair-Workspace');
-          if(expected&&workspaceId(expected)!==workspaceId(this.env.DASHSCOPE_WORKSPACE_ID))return fail('workspace_mismatch',409);
           if(!this.reserve('qwen-check',12))return fail('check_quota',429);
           return checkQwen(this.env,mode).then(error=>error?fail(error,502):json({ready:true}));
         }

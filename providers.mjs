@@ -51,7 +51,13 @@ export function failureCode(e){
 }
 function rejection(code,fallback){
   if(/quota|rate.?limit|balance|overdue|throttl|arrear|allocat|insufficient|concurren/i.test(code))return 'provider_quota';
-  if(/workspace|endpoint\.accessdenied|illegalendpoint|invalidendpoint/i.test(code))return 'provider_workspace';
+  // A denied model, a missing workspace and a malformed route require different fixes.
+  const normalized=String(code).toLowerCase().replace(/[^a-z0-9]/g,'');
+  if(normalized.includes('workspacenotfound'))return 'provider_workspace_missing';
+  if(/workspaceaccessdenied|workspacenopermission|workspaceforbidden/.test(normalized))return 'provider_workspace_denied';
+  if(normalized.includes('endpointaccessdenied'))return 'provider_endpoint_denied';
+  if(/illegalendpoint|invalidendpoint|invalidworkspace/.test(normalized))return 'provider_endpoint_invalid';
+  if(normalized.includes('modelaccessdenied'))return 'provider_model_denied';
   if(/model.*(notfound|invalid|unsupported|notexist|notopen|access)|invalidmodel/i.test(code))return 'provider_model';
   if(/auth|denied|permission|api.?key|forbidden/i.test(code))return 'provider_access';
   return fallback;
@@ -59,11 +65,14 @@ function rejection(code,fallback){
 // No provider text, credentials or request identifiers cross the relay boundary.
 function badRequest(text,obj){
   const detail=String(obj?.error?.message??obj?.message??obj?.Message??obj?.header?.message??text);
-  if(/workspace|business space|illegal endpoint|invalid endpoint|业务空间|工作空间/i.test(detail))return 'provider_workspace';
+  if(/workspace.{0,40}(?:not found|can ?not be found|does not exist)|(?:业务|工作)空间不存在/i.test(detail))return 'provider_workspace_missing';
+  if(/illegal endpoint|invalid endpoint|invalid workspace id|业务空间路由无效/i.test(detail))return 'provider_endpoint_invalid';
+  if(/workspace.{0,12}access denied|no permission.{0,32}workspace|无权.{0,12}(?:工作|业务)空间/i.test(detail))return 'provider_workspace_denied';
   if(/invalid (?:api[ _-]?)?key|api[ _-]?key (?:is )?(?:invalid|missing)|invalid token|authentication failed/i.test(detail))return 'provider_access';
   if(/\bmodel\b|model[_-]?(?:name|id|notfound)|模型/i.test(detail))return 'provider_model_request';
   if(/sec-websocket|websocket handshake|websocket upgrade|upgrade header|connection header|not a websocket/i.test(detail))return 'provider_ws_headers';
   if(/<html\b|<!doctype html/i.test(text))return 'provider_gateway_400';
+  if(/workspace|business space|业务空间|工作空间/i.test(detail))return 'provider_workspace_hint';
   if(obj)return 'provider_request_400';
   return 'provider_http_400';
 }

@@ -71,20 +71,24 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,expected,signal,fet
   }
 }
 
-export function checkQwenConnection(relay,{mode,accessCode,workspace='',signal,fetchImpl}){
-  if(!['omni','translate'].includes(mode)||typeof accessCode!=='string'||/^sk-/i.test(accessCode)||!/^[!-~]{8,128}$/.test(accessCode))
-    return Promise.reject(new RealtimeError('access_code_required'));
+function postHost(relay,path,{workspace='',...options}){
   const value=workspace.trim();
   const expected=value.match(/^(?:https:\/\/)?((?:ws|llm)-[a-z0-9-]{1,59})(?:\.cn-beijing\.maas\.aliyuncs\.com(?:\/[^?#\s]*)?)?$/i)?.[1];
   if(value&&!expected)return Promise.reject(new RealtimeError('workspace_format'));
-  return postRoom(relay,'/rt/qwen-check',{mode,accessCode,expected,signal,fetchImpl});
+  return postRoom(relay,path,{...options,expected});
+}
+
+export function checkQwenConnection(relay,{mode,accessCode,workspace='',signal,fetchImpl}){
+  if(!['omni','translate'].includes(mode)||typeof accessCode!=='string'||/^sk-/i.test(accessCode)||!/^[!-~]{8,128}$/.test(accessCode))
+    return Promise.reject(new RealtimeError('access_code_required'));
+  return postHost(relay,'/rt/qwen-check',{mode,accessCode,workspace,signal,fetchImpl});
 }
 export function createRealtimeRoom(relay,{accessCode,...options}={}) {
   if(['cloud','check'].includes(options.mode))return postRoom(relay,'/rt/rooms',{...options});
   if (typeof accessCode !== 'string' || /^sk-/i.test(accessCode) || !/^[!-~]{8,128}$/.test(accessCode)) {
     return Promise.reject(new RealtimeError('access_code_required'));
   }
-  return postRoom(relay,'/rt/rooms',{...options,accessCode});
+  return postHost(relay,'/rt/rooms',{...options,accessCode});
 }
 
 export function joinRealtimeRoom(relay,code,options={}) {
