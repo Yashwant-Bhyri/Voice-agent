@@ -1,31 +1,44 @@
 // This public test uses only a fixed, artificial English voice. Generate with
 // ffmpeg -f lavfi -i "flite=text='We are hiring three engineers.':voice=slt" -ar 16000 -ac 1 -b:a 32k sample.mp3
-import {createRealtimeRoom,joinRealtimeRoom} from './realtime-client.mjs';
+import {createRealtimeRoom,joinRealtimeRoom} from './realtime-client.mjs?v=5';
 import {Pcm16Resampler} from './pcm-worklet.mjs';
 
-export async function checkSpeech(origin) {
+export async function checkSpeech(origin,{mode='cloud',accessCode,signal}={}) {
   const decoder=new OfflineAudioContext(1,16000,16000);
   const clip=await decoder.decodeAudioData(Uint8Array.from(atob(sample),c=>c.charCodeAt(0)).buffer);
   const frames=[];
   const resampler=new Pcm16Resampler(16000,frame=>frames.push(frame));
   resampler.write([clip.getChannelData(0)]);
-  resampler.write([new Float32Array(16000)]);
-  const a=await createRealtimeRoom(origin,{mode:'cloud'});
-  const b=await joinRealtimeRoom(origin,a.code);
+  resampler.write([new Float32Array(32000)]);
+  const a=await createRealtimeRoom(origin,{mode,accessCode,signal});
+  const b=await joinRealtimeRoom(origin,a.code,{signal});
   const sockets=[];
-  let timeout,interval;
+  let timeout,interval,abort;
   try{
     return await new Promise((resolve,reject)=>{
-      timeout=setTimeout(()=>reject(Error('timeout')),30000);
+      abort=()=>reject(Error('cancelled'));
+      if(signal?.aborted)return abort();
+      signal?.addEventListener('abort',abort,{once:true});
+      timeout=setTimeout(()=>reject(Object.assign(Error(),{code:'sample_timeout'})),40000);
+      let translated='',played=false;
+      function finish(){
+        if(translated&&(mode==='cloud'?source:played))resolve((source||'Sample')+' → '+translated+(played?' · Audio received':''));
+      }
       let source='';
       for(const m of [a,b]){
         const url=new URL('/rt/ws',origin);
         url.protocol=url.protocol==='https:'?'wss:':'ws:';
         const ws=new WebSocket(url);
-        sockets.push(ws);
-        ws.onopen=()=>ws.send(JSON.stringify({type:'hello',mode:'cloud',code:m.code,token:m.token,consent:true}));
+        sockets.push(ws);ws.binaryType='arraybuffer';
+        ws.onopen=()=>ws.send(JSON.stringify({type:'hello',mode,code:m.code,token:m.token,consent:true}));
         ws.onerror=ws.onclose=()=>reject(Error('disconnected'));
         ws.onmessage=({data})=>{
+          if(data instanceof ArrayBuffer){
+            if(m.role==='zh'&&data.byteLength>=2&&data.byteLength%2===0&&new Int16Array(data).some(n=>Math.abs(n)>80)){
+              played=true;finish();
+            }
+            return;
+          }
           const msg=JSON.parse(data);
           if(msg.type==='error')reject(Object.assign(Error(),{code:msg.code}));
           if(msg.type==='ping')ws.send(JSON.stringify({type:'pong'}));
@@ -37,13 +50,14 @@ export async function checkSpeech(origin) {
           }
           if(m.role==='zh'&&msg.type==='transcript'&&msg.final){
             if(msg.kind==='source')source=msg.text;
-            if(msg.kind==='translation'&&source)resolve(source+' → '+msg.text);
+            if(msg.kind==='translation')translated=msg.text;
+            finish();
           }
         };
       }
     });
   }finally{
-    clearInterval(interval);clearTimeout(timeout);
+    clearInterval(interval);clearTimeout(timeout);signal?.removeEventListener('abort',abort);
     for(const ws of sockets){if(ws.readyState===1)ws.send('{"type":"stop"}');ws.close();}
   }
 }

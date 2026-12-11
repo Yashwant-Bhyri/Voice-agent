@@ -68,7 +68,7 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=gl
 
 export function createRealtimeRoom(relay,{accessCode,...options}={}) {
   if(['cloud','check'].includes(options.mode))return postRoom(relay,'/rt/rooms',{...options});
-  if (typeof accessCode !== 'string' || !/^[A-Za-z0-9_-]{24,128}$/.test(accessCode)) {
+  if (typeof accessCode !== 'string' || /^sk-/i.test(accessCode) || !/^[A-Za-z0-9_-]{24,128}$/.test(accessCode)) {
     return Promise.reject(new RealtimeError('access_code_required'));
   }
   return postRoom(relay,'/rt/rooms',{...options,accessCode});
@@ -172,7 +172,7 @@ export class Pcm24Player {
  * are opened only after both members are ready.
  */
 export function createRealtimeClient({
-  relay,member,onState,onTranscript,onError,onMetrics,
+  relay,member,onState,onTranscript,onError,onMetrics,onPresence,
   textOnly=false, echoGuard = true, websocket = globalThis.WebSocket,
   audioContext = globalThis.AudioContext || globalThis.webkitAudioContext,
   mediaDevices = globalThis.navigator?.mediaDevices,
@@ -261,7 +261,7 @@ export function createRealtimeClient({
     }
     mode = data.mode;
     up = true;
-    if(textOnly && mode==='cloud'){clearTimeout(readyTimer);transition('live');return;}
+    if(textOnly && mode==='cloud'){clearTimeout(readyTimer);say({type:'mic_ready'});transition('live');return;}
     // The connect deadline also bounds any outstanding capture grant. When
     // teardown wins the race, the late permission result is stopped below.
     const current = epoch;
@@ -307,6 +307,7 @@ export function createRealtimeClient({
       capture.connect(sink);
       sink.connect(context.destination);
       clearTimeout(readyTimer);
+      if(auth.mode)say({type:'mic_ready'});
       transition('live');
       updateGate();
     } catch {
@@ -334,6 +335,10 @@ export function createRealtimeClient({
     try { packet = JSON.parse(data); } catch { return; }
     if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
     if (packet.type === 'ping') {say({type:'pong'});return;}
+    if(packet.type==='presence' && ROLES.has(packet.role) &&
+       ['speaking','writing','muted','listening','joined','typing'].includes(packet.activity)){
+      notify(onPresence,{role:packet.role,activity:packet.activity});return;
+    }
     if (packet.type === 'ready') { void receiveReady(packet); return; }
     if (packet.type === 'peer') {
       if (packet.ready === false) {

@@ -6,12 +6,16 @@ export const MODELS = {
 };
 export const other = role => role === 'en' ? 'zh' : 'en';
 const languages = {en:'English',zh:'Mandarin Chinese'};
-export function configured(env) {
-  return /^[a-z0-9][a-z0-9-]{0,62}$/i.test(env.DASHSCOPE_WORKSPACE_ID || '') &&
-    /^[!-~]{10,512}$/.test(env.DASHSCOPE_API_KEY || '') &&
-    /^[A-Za-z0-9_-]{24,128}$/.test(env.FAIR_ACCESS_CODE || '') &&
-    env.DASHSCOPE_API_KEY !== env.FAIR_ACCESS_CODE;
+// Only boolean readiness leaves the Worker. No key material or workspace identifiers.
+export function settings(env){
+  const workspace=/^[a-z0-9][a-z0-9-]{0,62}$/i.test(env.DASHSCOPE_WORKSPACE_ID||'');
+  const key=/^[!-~]{10,512}$/.test(env.DASHSCOPE_API_KEY||'');
+  const host=/^[A-Za-z0-9_-]{24,128}$/.test(env.FAIR_ACCESS_CODE||'') &&
+    env.FAIR_ACCESS_CODE!==env.DASHSCOPE_API_KEY && !/^sk-/i.test(env.FAIR_ACCESS_CODE);
+  return {workspace,key,host};
 }
+export const configured=env=>Object.values(settings(env)).every(Boolean);
+
 export function config(mode,role) {
   const target=other(role);
   const session=mode==='omni' ? {
@@ -30,8 +34,14 @@ export function config(mode,role) {
 export async function openQwen(env,mode) {
   if(!configured(env) || !Object.hasOwn(MODELS,mode)) throw Error('configuration');
   const url='https://'+env.DASHSCOPE_WORKSPACE_ID+'.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model='+MODELS[mode];
-  const response=await fetch(url,{headers:{Upgrade:'websocket',Authorization:'Bearer '+env.DASHSCOPE_API_KEY},
-    redirect:'manual',signal:AbortSignal.timeout(12000)});
+  // The connection timeout only applies to the handshake, never an active call.
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),12000);
+  let response;
+  try{
+    response=await fetch(url,{headers:{Upgrade:'websocket',Authorization:'Bearer '+env.DASHSCOPE_API_KEY},
+      redirect:'manual',signal:controller.signal});
+  }finally{clearTimeout(timer);}
   if(!response.webSocket) throw Error([401,403].includes(response.status)?'provider_access':'provider_unavailable');
   return response.webSocket;
 }
@@ -61,7 +71,11 @@ export function attachQwen(room,seat,ws) {
       }
       if(typeof data!=='string'||data.length>512000) throw Error();
       const e=JSON.parse(data);
-      if(e.type==='error'||e.response?.status==='failed') return room.end('provider_error');
+      if(e.type==='error'||e.response?.status==='failed'){
+        const code=String(e.error?.code||e.response?.status_details?.error?.code||'');
+        return room.end(/auth|denied|permission|apikey/i.test(code)?'provider_access':
+          /quota|rate.?limit|balance/i.test(code)?'provider_quota':'provider_error');
+      }
       if(e.type==='session.finished') return room.end('provider_closed');
       if(e.type==='session.created'&&stage==='open'){
         stage='configuring'; send(config(room.mode,role)); return;
@@ -88,6 +102,7 @@ export function attachQwen(room,seat,ws) {
         row={text:'',turnId:crypto.randomUUID()}; captions.set(id,row);
       }
       if(row.final)return;
+      if(!final&&typeof e.text==='string'&&!e.delta)row.text=e.text;
       row.text=(final?(e.transcript||e.text||row.text):row.text+(e.delta||'')).slice(0,4000);
       row.final=final;
       if(row.text)room.caption(role,kind,row.text,row.turnId,final);

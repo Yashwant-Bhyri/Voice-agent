@@ -1,0 +1,358 @@
+import makeQr from './qrcode-lib.mjs';
+import * as lib from './realtime-client.mjs?v=5';
+import {checkRelay} from './check.mjs';
+const $=id=>document.getElementById('realtime-'+id);
+const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
+const status=(text,error=false)=>{ $('status').textContent=text;$('status').dataset.error=String(error); };
+const base=document.querySelector('meta[name="fair-relay-origin"]').content;
+const bridge='https://fair-voice-bridge.pages.dev';
+const local=['localhost','127.0.0.1'].includes(location.hostname);
+const routes=local?[location.origin]:location.origin===base?[base,bridge]:[bridge,base];
+let origin=routes[0], probing, replayText='';
+const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
+let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
+const rows=new Map();
+function renderQr(value) {
+ const target=$('qr');
+ if (!target) return;
+ target.replaceChildren();
+ try {
+  const code=makeQr(0,'M'); code.addData(value); code.make();
+  const n=code.getModuleCount(), ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox',`-4 -4 ${n+8} ${n+8}`);
+  svg.setAttribute('width','170'); svg.setAttribute('height','170');
+  svg.setAttribute('aria-label','Realtime join QR code'); svg.setAttribute('role','img');
+  const rect=document.createElementNS(ns,'rect');
+  for(const [k,v] of Object.entries({x:-4,y:-4,width:n+8,height:n+8,fill:'#fff'})) rect.setAttribute(k,v);
+  const ink=document.createElementNS(ns,'path'); let path='';
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(code.isDark(y,x)) path+=`M${x} ${y}h1v1h-1z`;
+  ink.setAttribute('d',path);ink.setAttribute('fill','#111');
+  svg.append(rect,ink);target.append(svg);
+ } catch { /* Invite text is still available. */ }
+}
+const errors={
+  sample_timeout:'No complete translation and audio received. Check provider access and try again.',
+  provider_closed:'Alibaba closed the connection. Start a new meeting.',
+  provider_unavailable:'Check the Beijing workspace ID, model access and network.',
+  provider_quota:'Check Alibaba balance, quota and rate limits.',
+  realtime_audio_unavailable:'Open in Safari or Chrome and enable audio. 请允许音频权限。',
+  configuration:'Provider unavailable. Choose Cloudflare AI. 请选择其他服务。',
+  access_required:'Check the private host code. 请检查主持人代码。',
+  access_code_required:'Use the separate host code from Worker settings.',
+  room_full:'This invite is already in use. 请创建新房间。',
+  room_code_invalid:'Check the 20-character room code. 请检查房间代码。',
+  room_unavailable:'Invite expired or invalid. 请重新扫码。',
+  provider_access:'Check Beijing key, workspace and model permissions.',
+  provider_timeout:'Alibaba timed out. Try Cloudflare AI. 连接超时。',
+  provider_error:'Alibaba rejected the stream. Check model access or try the free mode.',
+  cloud_error:'Cloudflare could not translate. Check the free quota or try again. 翻译失败，请重试。',
+  microphone_unavailable:'Allow the mic in Safari or Chrome, or join a new room with keyboard only. 请允许麦克风权限。',
+  realtime_not_supported:'Open in Safari or Chrome. 请使用系统浏览器。',
+  quota:'Daily limit reached. 已达每日上限。',
+  busy:'Service busy. Try again shortly. 请稍后重试。',
+  peer_closed:'The other phone disconnected. 对方已断开。',
+  session_expired:'10 minutes elapsed. Start another room. 请重新创建房间。',
+};
+function problem(e){
+  status(errors[e?.code]||'Connection failed · 连接失败 ('+(e?.code||'network')+'). Reopen the room or use offline phrases.',true);
+}
+let sound=true,cc=true,timer,checkController,voiceGeneration=0,checked=false,manual=false;
+const activities={},hot={};
+const labels={
+  en:{joined:'Connected',listening:'Mic on',typing:'Keyboard',muted:'Muted',speaking:'Speaking',writing:'Message sent'},
+  zh:{joined:'已连接',listening:'麦克风已开',typing:'键盘',muted:'已静音',speaking:'正在说话',writing:'已发送'}
+};
+function person(role){
+  const self=role===(member?.role||($('host').hidden?'zh':'en'));
+  show(role+'-self',self);
+  const state=hot[role]?.action||activities[role];
+  $(role).dataset.hot=String(!!hot[role]);
+  $(role+'-state').textContent=labels[role][state]||
+    (member&&!self?(role==='zh'?'等待加入':'Waiting'):(role==='zh'?'Guest · 嘉宾':'Host'));
+}
+function presence({role,activity}){
+  clearTimeout(hot[role]?.timeout);
+  delete hot[role];
+  if(activity==='speaking'||activity==='writing'){
+    hot[role]={action:activity,timeout:setTimeout(()=>{delete hot[role];person(role);},activity==='speaking'?650:1400)};
+  }else activities[role]=activity;
+  person(role);
+}
+function startClock(){
+  const start=Date.now();
+  const tick=()=>{
+    const t=Math.floor((Date.now()-start)/1000);
+    $('clock').textContent=[Math.floor(t/60),t%60].map(x=>String(x).padStart(2,'0')).join(':');
+  };
+  tick();timer=setInterval(tick,1000);
+  $('sheet').scrollTop=0;
+}
+function toggle(id,value,text){
+  $(id).setAttribute('aria-pressed',String(value));
+  $(id).querySelector('span').textContent=text;
+}
+function update(){
+  const mode=member?.mode||$('engine').value, paid=mode!=='cloud';
+  const ok=paid?health.qwen:health.cloud;
+  const guest=member?member.role==='zh':$('host').hidden;
+  const online=!!health.version;
+  $('sheet').dataset.stage=active?'active':member?'joining':'lobby';
+  $('network').dataset.ok=String(online);
+  $('network').textContent=active?'Live · 通话中':online?'Online':checked?'Offline':'Connecting';
+  $('panel-title').textContent=active?(cc?'Captions · 字幕':'Voice meeting · 语音会议'):
+    member?(guest?'准备加入会议':'Invite your guest'):guest?'加入会议':'Start a meeting';
+  $('eyebrow').textContent=active?'IN MEETING':member?'GET READY':'VOICE MEETING';
+  $('model').textContent=guest&&!member?'Two participants':names[mode];
+  person('en');person('zh');
+  show('alternate',!online&&checked&&location.origin!==bridge&&!member);
+  show('config',paid&&!ok);
+  for(const [id,key] of Object.entries({workspace:'workspace',key:'key',hostflag:'host'})){
+    const set=health.settings?.[key];
+    $(id).textContent=set?'Set':set===false?'Missing':'Unknown';
+    $(id).dataset.ok=String(!!set);
+  }
+  show('private',paid&&ok);
+  $('create').disabled=busy||!ok;
+  for(const id of ['join','check','engine','code','recheck','access'])$(id).disabled=busy;
+  $('sample').disabled=busy||!ok;
+  $('sample').textContent=paid?'Test Qwen sample · Billable':'Test sample speech';
+  $('samplehint').textContent=paid?'Uses a generated voice and one Alibaba session. Charges may apply. Your mic stays off.':'Uses a generated voice. Your mic stays off.';
+  $('start').disabled=!member||!$('consent').checked||!!client;
+  show('setup',!member);show('controls',!!member);
+  show('bar',!!member);show('practice',!member);show('tests',!guest);
+  show('choices',!client);
+  show('mute',active&&!$('keyboard').checked);
+  show('cc',active);show('sound',active);show('clock',active);
+  show('dialogue',active&&cc);show('replay',!!replayText&&sound);
+  show('form',active&&mode==='cloud');
+  show('invitation',member?.role==='en'&&!active);
+  toggle('mute',muted,guest?(muted?'取消静音':'静音'):(muted?'Unmute':'Mute'));
+  toggle('sound',sound,guest?(sound?'扬声器':'声音已关'):(sound?'Speaker':'Sound off'));
+  toggle('cc',cc,guest?(cc?'字幕':'字幕已关'):(cc?'Captions':'CC off'));
+  $('stop').querySelector('span').textContent=guest?'离开':'Leave';
+}
+function info(){
+  const mode=$('engine').value;
+  if($('code').value)status('请点击加入会议。 Tap Join meeting.');
+  else if(mode==='cloud')status(health.cloud?'Speak naturally. You’ll hear a translation after each pause.':'Check your network or use the offline phrases.',!health.cloud);
+  else if(!health.qwen)status('Finish setup below or choose Cloudflare AI for free.',true);
+  else status('Continuous audio with automatic turn detection. Alibaba usage charges apply.');
+  update();
+}
+async function refresh(){
+  if(probing)return probing;
+  probing=Promise.any(routes.map(async url=>{
+    const res=await fetch(url+'/rt/health',{cache:'no-store',signal:AbortSignal.timeout(8500)});
+    if(!res.ok)throw Error();
+    const result=await res.json();
+    if(result.version!==2)throw Error();
+    return {url,result};
+  })).then(({url,result})=>{
+    if(!member){origin=url;health=result;checked=true;if(!manual&&!busy)$('engine').value=health.qwen?'omni':'cloud';if(!busy)info();}
+  }).catch(()=>{if(!member&&!busy){checked=true;health={};update();problem();}}).finally(()=>{probing=null;});
+  return probing;
+}
+function reset(){
+  ++epoch;
+  const old=client; client=null;member=null;busy=active=muted=false;
+  old?.stop();
+  clearInterval(timer);timer=null;
+  checkController?.abort();
+  for(const role of ['en','zh']){
+    clearTimeout(hot[role]?.timeout);delete hot[role];delete activities[role];
+  }
+  $('joinbox').open=$('tests').open=false;
+  $('result').textContent=$('number').textContent=invite='';
+  $('sheet').scrollTop=0;
+  cc=sound=true;voiceGeneration++;
+  if(voiceCount)window.speechSynthesis?.cancel();
+  voiceCount=0;replayText='';show('replay',false);
+  if($('alternate'))$('alternate').href=bridge+'/#talk';
+  $('access').value=$('text').value=$('code').value='';
+  $('headphones').checked=$('keyboard').checked=$('consent').checked=false;
+  $('qr').replaceChildren();$('caption').replaceChildren();rows.clear();
+  show('host',true);update();
+}
+async function setup(host){
+  if(busy||member)return;
+  const mine=++epoch;busy=true;update();status('Connecting… 正在连接…');
+  try{
+    await probing;
+    if(mine!==epoch)return;
+    const mode=$('engine').value;
+    const m=host?await lib.createRealtimeRoom(origin,{mode,accessCode:$('access').value.trim()}):
+      await lib.joinRealtimeRoom(origin,$('code').value.trim());
+    if(mine!==epoch)return;
+    if(!Object.hasOwn(names,m.mode))throw Error();
+    member=m;
+    $('access').value='';
+    if(host){
+      // Prefer an invite on the reachable endpoint, including when the host
+      // used a cache-busted GitHub Pages URL.
+      invite=lib.realtimeInvite(origin,m.code);
+      renderQr(invite);$('number').textContent=m.code;
+    }
+    const cloud=m.mode==='cloud';
+    $('keyboard').parentElement.hidden=!cloud;
+    $('disclosure').textContent=cloud?
+      'I agree to Cloudflare processing speech or text and sharing captions and translation with my partner. 我同意由 Cloudflare 处理语音或文字，并与对方共享字幕和译文。':
+      'I agree to stream via Cloudflare to Alibaba and share captions and translation. 我同意通过 Cloudflare 向阿里云发送语音，并与对方共享字幕和译文。';
+    status(names[m.mode]+(host?' · Scan within 3 min. Both tap Connect. 请扫码，双方点击连接。':' · 我说普通话。请同意后连接。'));
+    $('sheet').scrollTop=0;
+  }catch(e){if(mine===epoch)problem(e);}
+  finally{if(mine===epoch){busy=false;update();}}
+}
+function speak(text){
+  replayText=text;show('replay',sound);
+  if(!sound)return;
+  const generation=voiceGeneration;
+  if(!window.speechSynthesis||!client){status('System voice unavailable · 请查看字幕。',true);return;}
+  const mine=epoch,utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang=member.role==='zh'?'zh-CN':'en-US';
+  const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===member.role);
+  const voice=voices.find(v=>v.lang===utterance.lang&&v.localService)||voices.find(v=>v.lang===utterance.lang)||voices[0];
+  if(voice)utterance.voice=voice;
+  voiceCount++;client.setSpeaking(true);
+  let done=false;
+  const finish=()=>{
+    if(done||epoch!==mine||voiceGeneration!==generation)return;
+    done=true;
+    if(--voiceCount===0)client?.setSpeaking(false);
+  };
+  utterance.onend=finish;
+  utterance.onerror=()=>{finish();if(epoch===mine&&voiceGeneration===generation)status('Voice unavailable. Read captions below. 请查看字幕。',true);};
+  setTimeout(finish,20000);
+  try{speechSynthesis.speak(utterance);}catch{finish();}
+}
+function caption(f){
+  const key=f.source+f.kind+f.turnId;
+  let p=rows.get(key);
+  if(!p){
+    if(rows.size>=40){const [id,first]=rows.entries().next().value;rows.delete(id);first.remove();}
+    p=document.createElement('p');rows.set(key,p);$('caption').append(p);
+  }
+  p.dataset.peer=String(f.source!==member.role);p.dataset.kind=f.kind;
+  p.lang=(f.kind==='source')===(f.source==='zh')?'zh-Hans':'en';
+  const who=f.source===member.role?(member.role==='zh'?'你':'You'):(f.source==='zh'?'普通话':'English');
+  p.dataset.label=who+' · '+(f.kind==='translation'?(member.role==='zh'?'译文':'Translation'):(member.role==='zh'?'原文':'Original'));
+  p.textContent=f.text;
+  $('caption').scrollTop=$('caption').scrollHeight;
+  if(member.mode==='cloud'&&f.final&&f.kind==='translation'&&f.source!==member.role)speak(f.text);
+}
+function start(){
+  if(client||!member||!$('consent').checked)return;
+  const mine=++epoch;
+  const textOnly=$('keyboard').checked;
+  if(member.mode==='cloud'&&window.speechSynthesis){
+    try{speechSynthesis.speak(new SpeechSynthesisUtterance(' '));}catch{}
+  }
+  client=lib.createRealtimeClient({
+    relay:origin,member,textOnly,echoGuard:!$('headphones').checked,
+    onState(s){
+      if(mine!==epoch)return;
+      if(s.phase==='ended'){reset();status('Room closed · 已结束');return;}
+      if(s.phase==='error')return;
+      active=s.phase==='live';
+      if(active&&!timer)startClock();
+      const label=active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
+        s.phase==='waiting_for_peer'?'Waiting for both phones · 等待双方连接':s.phase==='requesting_microphone'?'Allow microphone · 请允许麦克风':'Connecting… 正在连接…';
+      status(names[member.mode]+' · '+label);
+      update();
+    },
+    onPresence:p=>{if(epoch===mine)presence(p);},
+    onTranscript:f=>{if(mine===epoch)caption(f);},
+    onError:e=>{if(mine===epoch){reset();problem(e);}},
+  });
+  update();void client.start();
+}
+$('replay').onclick=()=>{if(replayText&&sound)speak(replayText);};
+$('engine').onchange=()=>{
+  manual=true;$('result').textContent='';$('access').value='';info();
+};
+$('recheck').onclick=async()=>{
+  $('recheck').disabled=true;status('Checking configuration…');await refresh();
+};
+$('sound').onclick=()=>{
+  sound=!sound;
+  client?.setPlaybackPaused(!sound);
+  if(!sound&&voiceCount){
+    voiceGeneration++;voiceCount=0;window.speechSynthesis?.cancel();client?.setSpeaking(false);
+  }
+  update();
+};
+$('cc').onclick=()=>{
+  cc=!cc;update();
+  if(cc)$('caption').scrollTop=$('caption').scrollHeight;
+};
+$('create').onclick=()=>setup(true);
+$('join').onclick=()=>setup(false);
+$('consent').onchange=update;
+$('start').onclick=start;
+$('stop').onclick=()=>{reset();status('Room closed · 已结束');};
+$('mute').onclick=()=>{muted=!muted;client?.setMuted(muted);update();};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(invite);status('Invite copied · 邀请已复制');}
+  catch{status('Scan the QR or use the code. 请扫码或输入代码。');}
+};
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  if(!$('send').disabled&&$('text').value.trim()&&client?.sendText($('text').value.trim())){
+    $('text').value='';$('send').disabled=true;
+    setTimeout(()=>$('send').disabled=false,1100);
+  }
+};
+async function testConnection(sample){
+  if(busy||member)return;
+  const mine=++epoch,mode=$('engine').value;
+  checkController=new AbortController();
+  const result=$('result');
+  busy=true;update();result.dataset.error='false';
+  result.textContent=sample?'Testing sample speech with '+names[mode]+'…':'Testing both directions…';
+  try{
+    await probing;
+    if(mine!==epoch)return;
+    if(sample){
+      const {checkSpeech}=await import('./voice-check.mjs?v=5');
+      if(mine!==epoch)return;
+      const outcome=await checkSpeech(origin,{mode,accessCode:$('access').value.trim(),signal:checkController.signal});
+      if(mine===epoch)result.textContent=outcome;
+    }else{
+      await checkRelay(origin);
+      if(mine===epoch)result.textContent='Passed · Audio crossed both ways. No mic or AI used.';
+    }
+  }catch(e){
+    if(mine===epoch){
+      result.dataset.error='true';
+      result.textContent=errors[e?.code]||'Test failed. Check the network or provider settings.';
+    }
+  }finally{if(mine===epoch){busy=false;update();}}
+}
+$('check').onclick=()=>testConnection(false);
+$('sample').onclick=()=>testConnection(true);
+$('sheet').addEventListener('close',()=>{
+  reset();info();history.replaceState(null,'','#practice');
+});
+window.addEventListener('pagehide',reset);
+for(const container of document.querySelectorAll('.waves')){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 320 240');svg.setAttribute('preserveAspectRatio','none');
+  for(let i=0;i<15;i++){
+    const p=document.createElementNS(ns,'path');
+    p.setAttribute('d',`M-5 ${72+i*6} C82 ${180-i*8} 115 ${26+i*8} 172 115 S252 ${92+i*7} 325 ${75+i*5}`);
+    p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','.8');p.setAttribute('fill','none');
+    svg.append(p);
+  }
+  container.append(svg);
+}
+const code=lib.realtimeRoomFromInvite(location.href);
+if(code){
+  $('alternate').href=lib.realtimeInvite(bridge,code);
+  $('code').value=code;show('host',false);$('joinbox').open=true;
+  history.replaceState(null,'',location.pathname+location.search+'#talk');
+}
+if(code||!location.hash||location.hash==='#talk')$('sheet').showModal();
+document.querySelectorAll('[data-sheet="realtime-sheet"]').forEach(b=>b.addEventListener('click',()=>{
+  history.replaceState(null,'','#talk');void refresh();
+}));
+update();void refresh();

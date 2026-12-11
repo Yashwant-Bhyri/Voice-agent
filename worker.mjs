@@ -1,4 +1,4 @@
-import {MODELS,configured,openQwen,other,attachQwen,attachCloud} from './providers.mjs';
+import {MODELS,settings,configured,openQwen,other,attachQwen,attachCloud} from './providers.mjs';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 
@@ -17,14 +17,15 @@ export default {
     const url=new URL(req.url), path=url.pathname;
     if(!path.startsWith('/rt/'))return env.ASSETS.fetch(req);
     const origin=req.headers.get('Origin');
-    if(origin!==url.origin&&origin!=='https://yashwant-bhyri.github.io'&&
+    if(origin!==url.origin&&!['https://yashwant-bhyri.github.io','https://fair-voice-bridge.pages.dev',
+       'https://fair-interpreter.123040005.workers.dev'].includes(origin)&&
        !(origin===null&&req.method==='GET'&&path==='/rt/health'))return fail('origin_not_allowed',403);
     const cors={'Access-Control-Allow-Origin':origin||url.origin,'Vary':'Origin',
       'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-Fair-Access-Code, X-Fair-Mode, X-Fair-Room'};
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),version:2});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),version:2});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -52,6 +53,9 @@ export class Room {
   broadcast(msg){
     if(this.closed)return;
     for(const s of Object.values(this.seats))if(s.ws)try{send(s.ws,msg);}catch{this.end('peer_closed');}
+  }
+  presence(s,activity){
+    this.broadcast({type:'presence',role:s.role,activity});
   }
   caption(source,kind,text,turnId,final){
     this.broadcast({type:'transcript',source,kind,text,turnId,final});
@@ -118,17 +122,27 @@ export class Room {
       s.credit=Math.min(64000,s.credit+Math.max(0,now-s.last)*32)-data.byteLength;
       s.last=now;
       if(s.credit<0)return this.end('input_limit');
+      if(this.mode!=='check'&&now-(s.activityAt||0)>220){
+        const samples=new Int16Array(data);
+        let power=0;
+        for(let i=0;i<samples.length;i+=4)power+=samples[i]*samples[i];
+        if(power>80*450*450){s.activityAt=now;this.presence(s,'speaking');}
+      }
       s.push(data);return;
     }
     if(typeof data!=='string'||data.length>1024)return this.end('invalid_control');
     const m=JSON.parse(data);
     if(m.type==='stop')this.end();
     else if(m.type==='pong')return;
-    else if(m.type==='mute'&&typeof m.muted==='boolean'){
+    else if(m.type==='mic_ready'&&this.active&&!s.micReady){
+      s.micReady=true;this.presence(s,s.textOnly?'typing':'listening');
+    }else if(m.type==='mute'&&typeof m.muted==='boolean'){
+      if(s.muted===m.muted)return;
       s.muted=m.muted;if(s.muted)s.flush?.();
+      this.presence(s,s.muted?'muted':'listening');
     }else if(m.type==='text'&&this.active&&s.text&&typeof m.text==='string'&&m.text.trim()&&m.text.length<=300){
       if(now-(s.lastText||0)<900)return;
-      s.lastText=now; s.text(m.text.trim());
+      s.lastText=now; this.presence(s,'writing');s.text(m.text.trim());
     }else this.end('invalid_control');
   }
 }
@@ -196,7 +210,9 @@ export class FairHub {
         s=Object.values(r.seats).find(p=>equal(m.token,p.token));
         if(!s||s.ws)throw Error();
         clearTimeout(timeout);room=r;s.ws=ws;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
-        room.broadcast({type:'peer',ready:false});void room.start();
+        room.broadcast({type:'peer',ready:false});
+        if(r.mode!=='check')for(const p of Object.values(r.seats))if(p.ws)r.presence(p,'joined');
+        void room.start();
       }catch{
         try{send(ws,{type:'error',code:'room_unavailable'});}catch{}
         leave();

@@ -47,7 +47,7 @@ test('no early audio, no third seat, no reuse, both directions and mute',()=>{
   const f1=new Int16Array(320).fill(11).buffer,f2=new Int16Array(320).fill(22).buffer;
   left.message(f1);right.message(f2);
   assert.equal(left.sent.at(-1),f2);assert.equal(right.sent.at(-1),f1);
-  left.message({type:'mute',muted:true});left.message(f2);assert.equal(right.sent.at(-1),f1);
+  left.message({type:'mute',muted:true});left.message(f2);assert.equal(right.sent.at(-1).activity,'muted');assert.deepEqual(right.sent.filter(x=>x instanceof ArrayBuffer),[f1]);
   right.close();assert.ok(left.closed);assert.equal(hub.rooms.size,0);
   assert.ok(connect(a).closed);
 });
@@ -109,4 +109,27 @@ test('free model reports a translated reply to each member and never publishes h
       assert.equal(ws.sent.at(-1).kind,'translation');
     }
   }finally{left.close();}
+});
+test('configuration reports only booleans and rejects provider keys as host codes',async()=>{
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'separate-random-test-code-1234567'};
+  const check=async()=>await (await worker.fetch(new Request(base+'/rt/health'),env)).json();
+  const h=await check();
+  assert.deepEqual(h.settings,{workspace:true,key:true,host:true});
+  assert.equal(h.qwen,true);
+  for(const value of Object.values(env))assert.ok(!JSON.stringify(h).includes(value));
+  env.FAIR_ACCESS_CODE='sk-'+env.FAIR_ACCESS_CODE;
+  assert.equal((await check()).qwen,false);
+});
+test('participant activity and mute signals follow actual input',()=>{
+  const {a,b,connect}=pair('cloud');
+  const left=connect(a),right=connect(b);
+  try{
+    left.message({type:'mic_ready'});
+    assert.equal(right.sent.at(-1).activity,'listening');
+    left.message(new Int16Array(320).fill(4000).buffer);
+    assert.equal(right.sent.at(-1).activity,'speaking');
+    left.message({type:'mute',muted:true});
+    left.message(new Int16Array(320).fill(5000).buffer);
+    assert.equal(right.sent.at(-1).activity,'muted');
+  }finally{right.close();}
 });
