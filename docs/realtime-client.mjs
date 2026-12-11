@@ -68,7 +68,7 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,signal,fetchImpl=gl
 
 export function createRealtimeRoom(relay,{accessCode,...options}={}) {
   if(['cloud','check'].includes(options.mode))return postRoom(relay,'/rt/rooms',{...options});
-  if (typeof accessCode !== 'string' || /^sk-/i.test(accessCode) || !/^[A-Za-z0-9_-]{24,128}$/.test(accessCode)) {
+  if (typeof accessCode !== 'string' || /^sk-/i.test(accessCode) || !/^[!-~]{24,128}$/.test(accessCode)) {
     return Promise.reject(new RealtimeError('access_code_required'));
   }
   return postRoom(relay,'/rt/rooms',{...options,accessCode});

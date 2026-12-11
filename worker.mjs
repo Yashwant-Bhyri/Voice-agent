@@ -6,7 +6,7 @@ const alphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const makeCode=()=>Array.from(randomBytes(20),n=>alphabet[n&31]).join('');
 const seat=role=>({role,token:randomBytes(24).toString('base64url'),credit:64000,last:Date.now(),seen:Date.now()});
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&
-  /^[a-zA-Z0-9_-]{24,128}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+  /^[!-~]{24,128}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const json=(obj,status=200)=>Response.json(obj,{status,headers:{'cache-control':'no-store'}});
 const fail=(error,status=400)=>json({error},status);
 const close=ws=>{try{ws?.close(1000,'ended');}catch{}};
@@ -25,7 +25,7 @@ export default {
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),version:2});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));

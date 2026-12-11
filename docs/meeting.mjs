@@ -1,6 +1,6 @@
 import {notebook} from './notebook.mjs';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=6';
+import * as lib from './realtime-client.mjs?v=7';
 import {checkRelay} from './check.mjs';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -93,7 +93,7 @@ const errors={
   realtime_audio_unavailable:'Open in Safari or Chrome and enable audio. 请允许音频权限。',
   configuration:'Provider unavailable. Choose Cloudflare AI. 请选择其他服务。',
   access_required:'Check the private host code. 请检查主持人代码。',
-  access_code_required:'Use the separate host code from Worker settings.',
+  access_code_required:'Enter the separate 24–128 character host password from Cloudflare. No spaces or API keys.',
   room_full:'This invite is already in use. 请创建新房间。',
   room_code_invalid:'Check the 20-character room code. 请检查房间代码。',
   room_unavailable:'Invite expired or invalid. 请重新扫码。',
@@ -163,10 +163,11 @@ function update(){
   show('config',paid&&!ok);
   for(const [id,key] of Object.entries({workspace:'workspace',key:'key',hostflag:'host'})){
     const set=health.settings?.[key];
-    $(id).textContent=set?'Set':set===false?'Missing':'Unknown';
+    $(id).textContent=set?'Set':set===false?(key==='host'&&health.hostEntered?'Check format':'Missing or invalid'):'Unknown';
     $(id).dataset.ok=String(!!set);
   }
   show('private',paid&&ok);
+  if(!ok&&paid)$('access').value='';
   $('create').disabled=busy||!ok;
   for(const id of ['join','check','engine','code','recheck','access','mictest'])$(id).disabled=busy;
   $('sample').disabled=busy||!ok;
@@ -193,7 +194,7 @@ function info(){
   const mode=$('engine').value;
   if($('code').value)status('请点击加入会议。 Tap Join meeting.');
   else if(mode==='cloud')status(health.cloud?'Speak naturally. You’ll hear a translation after each pause.':'Check your network or use the offline phrases.',!health.cloud);
-  else if(!health.qwen)status('Finish setup below or choose Cloudflare AI for free.',true);
+  else if(!health.qwen)status(health.hostEntered&&!health.settings?.host?'Replace FAIR_ACCESS_CODE with 32 random letters and digits, deploy, then check again.':'Finish setup below or choose Cloudflare AI for free.',true);
   else status(mode==='omni'?'Speak in English. HR hears polished Mandarin. You hear their reply in English, even if they interrupt. Alibaba charges apply.':'Continuous translation. Alibaba usage charges apply.');
   update();
 }
@@ -322,7 +323,7 @@ function start(){
     },
     onState(s){
       if(mine!==epoch)return;
-      if(s.phase==='ended'){reset();status('Room closed · 已结束');return;}
+      if(s.phase==='ended'){leave();return;}
       if(s.phase==='error')return;
       active=s.phase==='live';
       if(active&&!timer)startClock();
@@ -361,7 +362,12 @@ $('join').onclick=()=>setup(false);
 $('consent').onchange=update;
 $('keyboard').onchange=update;
 $('start').onclick=start;
-$('stop').onclick=()=>{reset();status('Room closed · 已结束');};
+function leave(){
+  const saved=!!saveLine&&rows.size>0;
+  reset();
+  status(saved?'Meeting ended. Check My résumé & meetings for saved captions.':'Meeting ended · 会议已结束');
+}
+$('stop').onclick=leave;
 $('mute').onclick=()=>{muted=!muted;client?.setMuted(muted);update();};
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(invite);status('Invite copied · 邀请已复制');}
@@ -385,7 +391,7 @@ async function testConnection(sample){
     await probing;
     if(mine!==epoch)return;
     if(sample){
-      const {checkSpeech}=await import('./voice-check.mjs?v=6');
+      const {checkSpeech}=await import('./voice-check.mjs?v=7');
       if(mine!==epoch)return;
       const outcome=await checkSpeech(origin,{mode,accessCode:$('access').value.trim(),signal:checkController.signal});
       if(mine===epoch){

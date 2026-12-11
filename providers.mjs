@@ -9,8 +9,8 @@ export const other = role => role === 'en' ? 'zh' : 'en';
 export function settings(env){
   const workspace=/^[a-z0-9][a-z0-9-]{0,62}$/i.test(env.DASHSCOPE_WORKSPACE_ID||'');
   const key=/^[!-~]{10,512}$/.test(env.DASHSCOPE_API_KEY||'');
-  const host=/^[A-Za-z0-9_-]{24,128}$/.test(env.FAIR_ACCESS_CODE||'') &&
-    env.FAIR_ACCESS_CODE!==env.DASHSCOPE_API_KEY && !/^sk-/i.test(env.FAIR_ACCESS_CODE);
+  const host=/^[!-~]{24,128}$/.test(env.FAIR_ACCESS_CODE||'') &&
+    env.FAIR_ACCESS_CODE!==env.DASHSCOPE_API_KEY && env.FAIR_ACCESS_CODE!==env.DASHSCOPE_WORKSPACE_ID && !/^sk-/i.test(env.FAIR_ACCESS_CODE);
   return {workspace,key,host};
 }
 export const configured=env=>Object.values(settings(env)).every(Boolean);

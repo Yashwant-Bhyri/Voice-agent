@@ -168,3 +168,15 @@ test('two independent Omni sessions handle overlapping input and return each voi
     }
   }finally{room.end();}
 });
+test('host password supports password-manager punctuation, but never a short code, spaces or an API key',async()=>{
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'test-only-with!%$:punctuation&'};
+  const hub=new FairHub({storage:{sql:{exec(){}}}},env);
+  assert.equal(post(hub,'rooms',{'X-Fair-Mode':'omni','X-Fair-Access-Code':env.FAIR_ACCESS_CODE}).status,201);
+  for(const room of hub.rooms.values())room.end();
+  for(const code of ['1234','test-only-with spaces in this field',env.DASHSCOPE_API_KEY]){
+    env.FAIR_ACCESS_CODE=code;
+    const report=await (await worker.fetch(new Request(base+'/rt/health'),env)).json();
+    assert.ok(report.hostEntered&&!report.settings.host&&!report.qwen);
+    assert.equal(JSON.stringify(report).includes(code),false);
+  }
+});
