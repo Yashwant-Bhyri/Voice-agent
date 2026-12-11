@@ -53,11 +53,12 @@ function problem(e){
   status(errors[e?.code]||'Connection failed · 连接失败 ('+(e?.code||'network')+'). Reopen the room or use offline phrases.',true);
 }
 function update(){
+  show('alternate',!health.cloud&&location.origin!==bridge&&!member);
   const mode=$('engine').value, paid=mode!=='cloud';
   const ok=paid?health.qwen:health.cloud;
   show('private',paid&&ok);
   $('create').disabled=busy||!ok;
-  $('join').disabled=$('check').disabled=busy;
+  $('sample').disabled=$('join').disabled=$('check').disabled=busy;
   $('engine').disabled=busy;
   $('start').disabled=!member||!$('consent').checked||!!client;
   show('setup',!member);show('controls',!!member);
@@ -94,6 +95,7 @@ function reset(){
   old?.stop();
   if(voiceCount)window.speechSynthesis?.cancel();
   voiceCount=0;replayText='';show('replay',false);
+  $('alternate').href=bridge+'/#talk';
   $('access').value=$('text').value=$('code').value='';
   $('headphones').checked=$('keyboard').checked=$('consent').checked=false;
   $('qr').replaceChildren();$('caption').replaceChildren();rows.clear();
@@ -202,6 +204,18 @@ $('form').onsubmit=e=>{
     setTimeout(()=>$('send').disabled=false,1100);
   }
 };
+$('sample').onclick=async()=>{
+  if(busy||member)return;
+  const mine=++epoch;busy=true;update();status('Translating a synthetic English recording through Cloudflare. Mic off. 正在翻译示例，未开启麦克风。');
+  try{
+    await probing;
+    const {checkSpeech}=await import('./voice-check.mjs');
+    if(mine!==epoch)return;
+    const result=await checkSpeech(origin);
+    if(mine===epoch)status(result);
+  }catch(e){if(mine===epoch)problem(e);}
+  finally{if(mine===epoch){busy=false;update();}}
+};
 $('check').onclick=async()=>{
   if(busy||member)return;
   const mine=++epoch;busy=true;update();status('Testing two sockets without a mic… 正在测试…');
@@ -213,6 +227,7 @@ $('sheet').addEventListener('close',()=>{reset();info();});
 window.addEventListener('pagehide',reset);
 const code=lib.realtimeRoomFromInvite(location.href);
 if(code){
+  $('alternate').href=lib.realtimeInvite(bridge,code);
   $('code').value=code;show('host',false);
   history.replaceState(null,'',location.pathname+location.search);
   $('sheet').showModal();

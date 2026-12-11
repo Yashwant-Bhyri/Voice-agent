@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./live-ui.mjs" type="module"></script>
+  <script src="./live-ui.mjs?v=3" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
   <link rel="stylesheet" href="./rooms.css">
@@ -327,6 +327,8 @@
           <button id="realtime-join" type="button" class="button">Join room · 加入房间</button>
         </div>
         <button id="realtime-check" class="text-button">Check both directions · 测试双向连接</button>
+        <button id="realtime-sample" class="text-button">Test AI with sample speech · 测试语音翻译</button>
+        <a id="realtime-alternate" href="https://fair-voice-bridge.pages.dev/#talk" hidden>Open alternate address · 打开备用网址</a>
         <a href="./mandarin-phrase-card.pdf" class="small" download>Save offline phrases · 下载常用语</a>
       </div>
       <section id="realtime-controls" class="stack" hidden>
