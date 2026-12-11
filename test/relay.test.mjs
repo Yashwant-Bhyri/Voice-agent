@@ -133,3 +133,38 @@ test('participant activity and mute signals follow actual input',()=>{
     assert.equal(right.sent.at(-1).activity,'muted');
   }finally{right.close();}
 });
+
+test('transcript retention on the host requires both opt-ins',()=>{
+  for(const l of [false,true])for(const r of [false,true]){
+    const {a,b,connect}=pair('cloud');
+    const left=connect({...a,saveCaptions:l}),right=connect({...b,saveCaptions:r});
+    for(const socket of [left,right])assert.equal(socket.sent.find(m=>m.type==='ready').saveCaptions,l&&r);
+    left.close();
+  }
+});
+test('two independent Omni sessions handle overlapping input and return each voice to the opposite phone',()=>{
+  const {room}=pair('omni');
+  const {en,zh}=room.seats;
+  try{
+    for(const seat of [en,zh]){
+      seat.ws=new Socket();
+      const ws=new Socket();attachQwen(room,seat,ws);ws.message({type:'session.created'});
+      const config=ws.sent[0].session;
+      assert.equal(config.turn_detection.type,'semantic_vad_ec');
+      assert.match(config.instructions,seat===en?/professional Mandarin/:/natural English/);
+      ws.message({type:'session.updated'});
+    }
+    for(let i=0;i<10;i++){
+      room.receive(en,new Int16Array(320).fill(1111).buffer);
+      if(i===5)en.upstream.message({type:'response.audio.delta',delta:'AQACAA=='});
+      room.receive(zh,new Int16Array(320).fill(2222).buffer);
+    }
+    zh.upstream.message({type:'response.audio.delta',delta:'AwAEAA=='});
+    assert.deepEqual([...zh.ws.sent.find(Buffer.isBuffer)],[1,0,2,0]);
+    assert.deepEqual([...en.ws.sent.find(Buffer.isBuffer)],[3,0,4,0]);
+    for(const seat of [en,zh]){
+      assert.equal(seat.upstream.sent.length,3);
+      assert.equal(Buffer.from(seat.upstream.sent[2].audio,'base64').readInt16LE(),seat===en?1111:2222);
+    }
+  }finally{room.end();}
+});

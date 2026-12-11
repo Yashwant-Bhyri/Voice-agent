@@ -303,3 +303,27 @@ test('bootstrap isolates host code and room token; only link code is shareable',
     {code:'relay_url_invalid'});
   await assert.rejects(joinRealtimeRoom(relay,'%url',{fetchImpl}),{code:'room_code_invalid'});
 });
+
+test('full duplex forwards speech while receiving audio and attenuates without discarding playback',async()=>{
+  const {client,Context,states}=harness({echoGuard:false,member:{...member,mode:'omni'}});
+  try{
+    await client.start();
+    const ws=FakeSocket.instances.at(-1);
+    ws.open();ws.receive({...ready,mode:'omni'});await quiet();
+    ws.receive(new ArrayBuffer(960));
+    assert.equal(states.at(-1).receiving,true);
+    assert.equal(states.at(-1).capturing,true);
+    const frame=new Int16Array(320).fill(3200).buffer;
+    for(let i=0;i<4;i++)Worklet.instance.emit(frame);
+    const source=Context.instance.sources[0];
+    assert.equal(source.connections[0].gain.value,0.22);
+    assert.equal(ws.sent.filter(f=>f===frame).length,4);
+    assert.ok(!source.stopped);
+    client.setMuted(true);
+    assert.equal(source.connections[0].gain.value,1);
+    assert.equal(client.state().capturing,false);
+    assert.equal(client.state().receiving,true);
+    client.setPlaybackPaused(true);
+    assert.ok(source.stopped);
+  }finally{client.stop();}
+});

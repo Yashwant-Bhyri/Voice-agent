@@ -112,6 +112,15 @@ export class Pcm24Player {
     this.echoUntil = 0;
     this.suspended = false;
     this.nodes = new Set();
+    this.output=context.createGain();
+    this.output.connect(context.destination);
+  }
+
+  duck(lower) {
+    const gain=this.output.gain;
+    const to=lower?0.22:1;
+    if(gain.setTargetAtTime)gain.setTargetAtTime(to,this.context.currentTime,lower?0.023:0.10);
+    else gain.value=to;
   }
 
   enqueue(data) {
@@ -128,7 +137,7 @@ export class Pcm24Player {
     const view = new DataView(data);
     for (let i = 0; i < count; i++) samples[i] = view.getInt16(i * 2,true) / 32768;
     source.buffer = buffer;
-    source.connect(this.context.destination);
+    source.connect(this.output);
     this.nodes.add(source);
     source.onended = () => {
       this.nodes.delete(source);
@@ -173,7 +182,7 @@ export class Pcm24Player {
  */
 export function createRealtimeClient({
   relay,member,onState,onTranscript,onError,onMetrics,onPresence,
-  textOnly=false, echoGuard = true, websocket = globalThis.WebSocket,
+  saveCaptions=false, onStorageConsent, textOnly=false, echoGuard = true, websocket = globalThis.WebSocket,
   audioContext = globalThis.AudioContext || globalThis.webkitAudioContext,
   mediaDevices = globalThis.navigator?.mediaDevices,
   AudioWorkletNodeImpl = globalThis.AudioWorkletNode,
@@ -183,7 +192,26 @@ export function createRealtimeClient({
   let socket, context, player, stream, input, capture, sink, echoTimer, readyTimer, sessionTimer;
   let requested, up, muted, listening, playbackPaused, forwardGate, epoch;
   let phase = 'idle', mode = null;
-  let speaking=false, watchdog;
+  let speaking=false, watchdog, duckTimer, voicedFrames=0, softened=false;
+  // Use local PCM before the network round-trip. Never stop the opposite
+  // stream or discard its captions when a participant talks over playback.
+  function restoreVolume(){
+    clearTimeout(duckTimer);
+    voicedFrames=0;
+    if(softened)player.duck(false);
+    softened=false;
+  }
+  function listenForInterruption(frame){
+    if(echoGuard)return;
+    const samples=new Int16Array(frame);
+    let sum=0;
+    for(let i=0;i<samples.length;i+=4)sum+=samples[i]*samples[i];
+    if(sum<80*620*620){voicedFrames=0;return;}
+    if(++voicedFrames<3)return;
+    if(!softened){player.duck(true);softened=true;}
+    clearTimeout(duckTimer);
+    duckTimer=setTimeout(restoreVolume,420);
+  }
   let closed = false, gateGeneration = 0;
   let requests = 0, received = 0, droppedInput = 0, droppedOutput = 0;
   requested = up = muted = listening = playbackPaused = forwardGate = false;
@@ -246,7 +274,7 @@ export function createRealtimeClient({
     }
     try { input?.disconnect(); sink?.disconnect(); } catch {}
     for (const track of stream?.getTracks() ?? []) track.stop();
-    player?.silence();
+    restoreVolume();player?.silence();
     try { if (socket?.readyState < 2) socket.close(1000,'ended'); } catch {}
     void context?.close().catch(() => {});
     transition(reason === 'stopped' ? 'ended' : 'error');
@@ -260,6 +288,7 @@ export function createRealtimeClient({
       finish('relay_audio_format_invalid'); return;
     }
     mode = data.mode;
+    notify(onStorageConsent,saveCaptions===true&&data.saveCaptions===true&&auth.role==='en');
     up = true;
     if(textOnly && mode==='cloud'){clearTimeout(readyTimer);say({type:'mic_ready'});transition('live');return;}
     // The connect deadline also bounds any outstanding capture grant. When
@@ -296,6 +325,7 @@ export function createRealtimeClient({
           return;
         }
         try {
+          listenForInterruption(frame);
           socket.send(frame);
           requests++;
         } catch { finish('relay_disconnected'); }
@@ -398,7 +428,7 @@ export function createRealtimeClient({
       socket.binaryType = 'arraybuffer';
       socket.addEventListener('open',() => {
         if (closed) return;
-        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true,...(auth.mode?{mode:auth.mode,textOnly}:{})})) {
+        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true,...(auth.mode?{mode:auth.mode,textOnly,saveCaptions}:{})})) {
           finish('relay_disconnected');return;
         }
         transition('waiting_for_peer');
@@ -418,6 +448,7 @@ export function createRealtimeClient({
   function setMuted(value) {
     if (closed) return;
     muted = value === true;
+    if(muted)restoreVolume();
     for (const track of stream?.getAudioTracks() ?? []) track.enabled = !muted;
     if (up) say({type:'mute',muted});
     updateGate();

@@ -1,5 +1,6 @@
+import {notebook} from './notebook.mjs';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=5';
+import * as lib from './realtime-client.mjs?v=6';
 import {checkRelay} from './check.mjs';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -12,6 +13,59 @@ let origin=routes[0], probing, replayText='';
 const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
 let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
 const rows=new Map();
+let saveLine=null, localClip,stopMicTest;
+function clearTest(){
+  stopMicTest?.();
+  const audio=$('playtest');
+  audio.pause();audio.hidden=true;
+  audio.removeAttribute('src');
+  if(localClip)URL.revokeObjectURL(localClip);
+  localClip=null;
+}
+function playClip(blob){
+  const audio=$('playtest');
+  localClip=URL.createObjectURL(blob);
+  audio.src=localClip;audio.hidden=false;
+}
+$('mictest').onclick=async()=>{
+  if(busy||member)return;
+  const mine=++epoch,result=$('result');
+  clearTest();busy=true;update();result.dataset.error='false';
+  result.textContent='Allow microphone access for a local four-second test.';
+  let stream,timeout;
+  const release=()=>{clearTimeout(timeout);stream?.getTracks().forEach(t=>t.stop());};
+  stopMicTest=release;
+  try{
+    if(!window.MediaRecorder)throw Error();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
+    if(epoch!==mine)return;
+    const recorder=new MediaRecorder(stream);
+    const chunks=[];
+    result.textContent='Speak now · Recording locally for 4 seconds…';
+    await new Promise((resolve,reject)=>{
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+      recorder.onstop=resolve;recorder.onerror=reject;
+      recorder.start();timeout=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();release();},4000);
+    });
+    if(epoch!==mine)return;
+    if(!chunks.length)throw Error();
+    playClip(new Blob(chunks,{type:recorder.mimeType||chunks[0].type}));
+    result.textContent='Listen for clear speech. Close tests to discard the recording.';
+    await $('playtest').play().catch(()=>{});
+  }catch{
+    if(epoch===mine){result.textContent='Check microphone permission and try Safari or Chrome.';result.dataset.error='true';}
+  }finally{
+    release();
+    if(epoch===mine){busy=false;stopMicTest=null;update();}
+  }
+};
+$('tests').ontoggle=()=>{
+  if(!$('tests').open){
+    if(stopMicTest){++epoch;busy=false;stopMicTest();stopMicTest=null;update();}
+    if(localClip)$('result').textContent='';
+    clearTest();
+  }
+};
 function renderQr(value) {
  const target=$('qr');
  if (!target) return;
@@ -114,13 +168,16 @@ function update(){
   }
   show('private',paid&&ok);
   $('create').disabled=busy||!ok;
-  for(const id of ['join','check','engine','code','recheck','access'])$(id).disabled=busy;
+  for(const id of ['join','check','engine','code','recheck','access','mictest'])$(id).disabled=busy;
   $('sample').disabled=busy||!ok;
-  $('sample').textContent=paid?'Test Qwen sample · Billable':'Test sample speech';
-  $('samplehint').textContent=paid?'Uses a generated voice and one Alibaba session. Charges may apply. Your mic stays off.':'Uses a generated voice. Your mic stays off.';
+  $('sample').textContent=paid?'Test both Qwen voices · Billable':'Test sample speech';
+  $('samplehint').textContent=paid?'Generated English → Mandarin → English. Uses one billable Alibaba meeting. Mic stays off.':'Uses a generated voice. Your mic stays off.';
   $('start').disabled=!member||!$('consent').checked||!!client;
   show('setup',!member);show('controls',!!member);
-  show('bar',!!member);show('practice',!member);show('tests',!guest);
+  show('bar',!!member);show('practice',!member);show('tests',!guest);show('notes',!guest);
+  show('retention',active);
+  show('duplex',!$('keyboard').checked);
+  show('audiohint',!$('keyboard').checked);
   show('choices',!client);
   show('mute',active&&!$('keyboard').checked);
   show('cc',active);show('sound',active);show('clock',active);
@@ -137,7 +194,7 @@ function info(){
   if($('code').value)status('请点击加入会议。 Tap Join meeting.');
   else if(mode==='cloud')status(health.cloud?'Speak naturally. You’ll hear a translation after each pause.':'Check your network or use the offline phrases.',!health.cloud);
   else if(!health.qwen)status('Finish setup below or choose Cloudflare AI for free.',true);
-  else status('Continuous audio with automatic turn detection. Alibaba usage charges apply.');
+  else status(mode==='omni'?'Speak in English. HR hears polished Mandarin. You hear their reply in English, even if they interrupt. Alibaba charges apply.':'Continuous translation. Alibaba usage charges apply.');
   update();
 }
 async function refresh(){
@@ -158,7 +215,8 @@ function reset(){
   const old=client; client=null;member=null;busy=active=muted=false;
   old?.stop();
   clearInterval(timer);timer=null;
-  checkController?.abort();
+  checkController?.abort();clearTest();saveLine=null;
+  $('save').checked=false;
   for(const role of ['en','zh']){
     clearTimeout(hot[role]?.timeout);delete hot[role];delete activities[role];
   }
@@ -185,7 +243,10 @@ async function setup(host){
       await lib.joinRealtimeRoom(origin,$('code').value.trim());
     if(mine!==epoch)return;
     if(!Object.hasOwn(names,m.mode))throw Error();
-    member=m;
+    member=m;clearTest();$('tests').open=$('notes').open=false;
+    $('headphones').checked=m.mode==='omni';
+    $('savehint').textContent=host?'Save captions here if my guest agrees · Optional':'允许主持人在其设备保存双方字幕（可选）';
+    $('retention').textContent='';
     $('access').value='';
     if(host){
       // Prefer an invite on the reachable endpoint, including when the host
@@ -226,6 +287,7 @@ function speak(text){
   try{speechSynthesis.speak(utterance);}catch{finish();}
 }
 function caption(f){
+  saveLine?.(f);
   const key=f.source+f.kind+f.turnId;
   let p=rows.get(key);
   if(!p){
@@ -249,6 +311,15 @@ function start(){
   }
   client=lib.createRealtimeClient({
     relay:origin,member,textOnly,echoGuard:!$('headphones').checked,
+    saveCaptions:$('save').checked,
+    onStorageConsent:allowed=>{
+      if(mine!==epoch)return;
+      if(allowed)saveLine=notebook();
+      const duplex=$('headphones').checked&&!textOnly;
+      $('retention').textContent=member.role==='en'?
+        [(duplex?'Full duplex':textOnly?'Keyboard':'Echo protection'),allowed?'Saving on this device':'Captions unsaved'].join(' · '):
+        (duplex?'双向通话':'')+($('save').checked?' 已允许主持人保存字幕':' 未开启字幕保存');
+    },
     onState(s){
       if(mine!==epoch)return;
       if(s.phase==='ended'){reset();status('Room closed · 已结束');return;}
@@ -268,7 +339,7 @@ function start(){
 }
 $('replay').onclick=()=>{if(replayText&&sound)speak(replayText);};
 $('engine').onchange=()=>{
-  manual=true;$('result').textContent='';$('access').value='';info();
+  clearTest();manual=true;$('result').textContent='';$('access').value='';info();
 };
 $('recheck').onclick=async()=>{
   $('recheck').disabled=true;status('Checking configuration…');await refresh();
@@ -288,6 +359,7 @@ $('cc').onclick=()=>{
 $('create').onclick=()=>setup(true);
 $('join').onclick=()=>setup(false);
 $('consent').onchange=update;
+$('keyboard').onchange=update;
 $('start').onclick=start;
 $('stop').onclick=()=>{reset();status('Room closed · 已结束');};
 $('mute').onclick=()=>{muted=!muted;client?.setMuted(muted);update();};
@@ -305,7 +377,7 @@ $('form').onsubmit=e=>{
 async function testConnection(sample){
   if(busy||member)return;
   const mine=++epoch,mode=$('engine').value;
-  checkController=new AbortController();
+  clearTest();checkController=new AbortController();
   const result=$('result');
   busy=true;update();result.dataset.error='false';
   result.textContent=sample?'Testing sample speech with '+names[mode]+'…':'Testing both directions…';
@@ -313,10 +385,13 @@ async function testConnection(sample){
     await probing;
     if(mine!==epoch)return;
     if(sample){
-      const {checkSpeech}=await import('./voice-check.mjs?v=5');
+      const {checkSpeech}=await import('./voice-check.mjs?v=6');
       if(mine!==epoch)return;
       const outcome=await checkSpeech(origin,{mode,accessCode:$('access').value.trim(),signal:checkController.signal});
-      if(mine===epoch)result.textContent=outcome;
+      if(mine===epoch){
+        result.textContent=outcome.text;
+        if(outcome.clip&&$('tests').open)playClip(outcome.clip);
+      }
     }else{
       await checkRelay(origin);
       if(mine===epoch)result.textContent='Passed · Audio crossed both ways. No mic or AI used.';

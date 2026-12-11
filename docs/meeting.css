@@ -115,3 +115,17 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
   #realtime-bar button {min-width:65px}
 }
 @media(max-width:365px){#realtime-network{font-size:.68rem}.meet-top svg {width:25px;height:25px}.meet-top {padding-inline:10px}.meet-panel{padding:12px}.secrets {font-size:10px}}
+#realtime-playtest {width:100%}
+#realtime-sheet textarea {background:#12151d;color:white;border:1px solid #404556;font:inherit}
+#notes-history {max-height:240px;overflow:auto;overscroll-behavior:contain}
+#realtime-sheet #notes-history p {padding:9px 12px;margin:6px 0;background:#2e3547;color:white;border-radius:11px}
+#realtime-sheet #notes-history p[data-peer=true] {background:#1c4c45}
+#notes-history strong {display:block;color:#d0ddff;font-size:.75rem}
+#resume-view {overflow-wrap:anywhere}
+#realtime-sheet #realtime-audiohint,#realtime-sheet #realtime-retention {font-size:.79rem;color:#acbce0}
+#realtime-sheet #realtime-retention {margin:0 0 10px}
+#realtime-sheet #realtime-choices {gap:10px}
+#realtime-sheet .meet-panel input[type=file] {font-size:.82rem}
+#realtime-sheet .meet-panel input[type=checkbox] {accent-color:var(--blue)}
+#realtime-sheet .meet-panel input[type=file]::file-selector-button {background:#303644;border:none;border-radius:7px;padding:6px 9px;color:white}
+#realtime-sheet .meet-panel input::placeholder {color:#a6adbd}

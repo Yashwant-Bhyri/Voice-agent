@@ -86,7 +86,7 @@ export class Room {
     this.deadline(seconds*1000,'session_expired');
     for(const p of Object.values(this.seats)){
       p.seen=Date.now();
-      send(p.ws,{type:'ready',role:p.role,mode:this.mode,audioMode:'pcm16',inputRate:16000,outputRate:24000,seconds});
+      send(p.ws,{type:'ready',role:p.role,mode:this.mode,saveCaptions:!!(this.seats.en.save&&this.seats.zh.save),audioMode:'pcm16',inputRate:16000,outputRate:24000,seconds});
     }
     this.heartbeat=setInterval(()=>{
       if(Object.values(this.seats).some(p=>Date.now()-p.seen>35000))this.end('peer_closed');
@@ -209,7 +209,7 @@ export class FairHub {
         if(m.type!=='hello'||m.consent!==true||!r||r.started||r.expires<=Date.now()||m.mode!==r.mode)throw Error();
         s=Object.values(r.seats).find(p=>equal(m.token,p.token));
         if(!s||s.ws)throw Error();
-        clearTimeout(timeout);room=r;s.ws=ws;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
+        clearTimeout(timeout);room=r;s.ws=ws;s.save=m.saveCaptions===true;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
         room.broadcast({type:'peer',ready:false});
         if(r.mode!=='check')for(const p of Object.values(r.seats))if(p.ws)r.presence(p,'joined');
         void room.start();
