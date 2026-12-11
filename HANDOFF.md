@@ -1,10 +1,14 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=16#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=17#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v16
+## Current status · v17
+
+Single private profile import supports three cues and two matching bilingual résumé PDFs. Keep the profile JSON and PDFs off GitHub. A profile object holds cues and pdfs with EN and ZH base64 strings. Each encoded PDF is capped at 1.5 million characters. The array-only v16 format still works. Both PDF links survived reload with verified sizes in a simulated mobile browser. All 50 Node tests passed. The v16 deployed relay passed 150 frames each way.
+
+## Previous status · v16
 
 The relay reports meetingSeconds 0 for open-ended meetings. The 30-second diagnostic and join/setup timeouts remain. Keep both screens awake and press Leave to stop billing. Real provider, network and quota failures can still end a call. Refresh both phones for message support. See README for three private cues, direct messages and transcript retention. No personal cue file or résumé is bundled.
 

@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=16#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=17#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -11,7 +11,7 @@ Use an up-to-date Safari or Chrome with the screen awake. The separate practice 
 
 ### In-meeting messages
 
-Refresh both phones. In the host lobby open **My introduction** and choose a private JSON file containing an array of three objects, each with English `en` and Mandarin `zh` strings, together under 600 characters per pair. The introduction stays in local storage for that browser and site until removed. Other users of the same profile can see it. Keep the file out of GitHub. The résumé PDF is separate and is never sent to a model.
+Refresh both phones. In the host lobby open **My introduction & résumés** and load the private profile JSON. Bundled English and Chinese PDFs appear here, in Notes and in the notebook. Removing the profile clears both bundled PDFs and the cues. A separate notebook PDF is unaffected. You can also choose a private JSON file containing an array of three objects, each with English `en` and Mandarin `zh` strings, together under 600 characters per pair. The introduction stays in local storage for that browser and site until removed. Other users of the same profile can see it. Keep the file out of GitHub. The résumé PDF is separate and is never sent to a model.
 
 Tap a numbered part or a contact prompt to preview it. Edit it and tap **Send**. Each send is one message, including both languages when provided. Typed messages are displayed verbatim and silently. Cloudflare mode also offers **Translate & send** for short text up to 300 characters. Both participants must opt in to save finalized captions and messages in the host’s notebook. The live view shows the latest 40 rows. Open **Review meeting summary → Full transcript** after leaving. Ask permission before recording contact details.
 

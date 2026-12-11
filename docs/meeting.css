@@ -305,3 +305,5 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 @media(max-height:500px){
   #realtime-sheet[data-stage=active] .meet-stage {position:static}
 }
+#realtime-sheet .profile-links {display:flex;gap:10px;flex-wrap:wrap;margin-block:8px}
+#realtime-sheet .profile-links a,#realtime-sheet #realtime-setup .profile-links a {display:inline-flex;align-items:center;min-height:44px;border-radius:12px;color:#b8d6ff;background:#243554;padding:8px 14px;font-size:.9rem}

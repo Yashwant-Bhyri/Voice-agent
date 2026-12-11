@@ -68,3 +68,14 @@ test('private cues require three complete bilingual pairs fitting the composer',
   for(const value of [null,[],parts.slice(1),[...parts,null],parts.map(()=>({en:'Hello'})),parts.map(()=>({en:'a'.repeat(599),zh:'好'}))])
     assert.throws(()=>parseCues(JSON.stringify(value)));
 });
+
+test('profile accepts legacy cues or a complete pair of PDFs and rejects partial imports',async()=>{
+  const {parseProfile}=await import('../docs/cues.mjs');
+  const cues=Array(3).fill({en:'Intro',zh:'介绍'});
+  const pdf=btoa('%PDF-1.7\n%%EOF\n');
+  assert.equal(parseProfile(JSON.stringify(cues)).parts.length,3);
+  assert.throws(()=>parseProfile(JSON.stringify({cues,pdfs:{EN:pdf}})));
+  assert.throws(()=>parseProfile(JSON.stringify({cues,pdfs:{EN:pdf,ZH:btoa('bad')}})));
+  const {files}=parseProfile(JSON.stringify({cues,pdfs:{EN:pdf,ZH:pdf}}));
+  assert.deepEqual(files.map(f=>f.type),['application/pdf','application/pdf']);
+});

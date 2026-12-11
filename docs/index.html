@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=16" type="module"></script>
+  <script src="./meeting.mjs?v=17" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
-  <link rel="stylesheet" href="./meeting.css?v=16">
+  <link rel="stylesheet" href="./meeting.css?v=17">
   <script src="./app.js?v=4" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -377,12 +377,14 @@
             </div>
           </section>
           <details id="realtime-profile">
-            <summary>My introduction · 我的介绍</summary>
-            <label>Load three bilingual cues on this device
+            <summary>My introduction &amp; résumés · 个人资料</summary>
+            <label>Import your profile JSON on this device
               <input type="file" id="realtime-import" accept=".json,application/json">
             </label>
             <p id="realtime-import-status" role="status"></p>
-            <button type="button" id="realtime-forget" hidden>Remove introduction</button>
+            <div id="realtime-copies" class="profile-links" hidden></div>
+            <p>Only import files you trust. Anyone using this browser profile can see them. Nothing is sent automatically.</p>
+            <button type="button" id="realtime-forget" hidden>Remove introduction and bundled PDFs</button>
           </details>
           <button id="realtime-library" class="library-link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18m3-13h5m-5 4h4M3 8h3m-3 8h3"/></svg>Notes, summaries &amp; résumé<span>›</span></button>
           <details id="realtime-tests">
@@ -426,6 +428,7 @@
             <button id="realtime-replay" hidden>↻ Replay · 重播</button>
           </section>
           <div id="realtime-pad" class="stack" hidden>
+            <div id="realtime-reference" class="profile-links" hidden></div>
             <label for="realtime-jot">Private notes · Saved on this device</label>
             <textarea rows="5" id="realtime-jot" maxlength="6000" placeholder="Key details, questions, next steps…"></textarea>
             <p id="realtime-highlights"></p>
@@ -451,7 +454,8 @@
       <div class="buddy-head"><h3 id="buddy-heading">Meeting notebook</h3><button id="notes-close" aria-label="Close notebook">×</button></div>
             <div class="stack">
               <p>Private to this browser. Anyone using this profile may see saved items. Clearing site data removes them.</p>
-              <label for="notes-pdf">Résumé · PDF up to 8 MB</label>
+              <div id="realtime-saved-copies" class="profile-links" hidden></div>
+              <label for="notes-pdf">Separate résumé · PDF up to 8 MB</label>
               <input type="file" id="notes-pdf" accept="application/pdf,.pdf">
               <div id="resume-actions" hidden><a id="resume-view" target="_blank" rel="noopener">View résumé</a><button id="resume-remove" class="secondary">Remove résumé</button></div>
               <div class="buddy-head"><label for="notes-list">Saved meetings</label><button class="secondary" id="notes-new">+ New note</button></div>

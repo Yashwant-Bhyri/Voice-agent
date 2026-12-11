@@ -1,4 +1,4 @@
-import {setupCues} from "./cues.mjs";
+import {setupCues} from "./cues.mjs?v=17";
 import {notebook,openNotebook} from './notebook.mjs?v=16';
 import {meetingTones} from './buddy.mjs?v=16';
 import makeQr from './qrcode-lib.mjs';

@@ -13,10 +13,37 @@ export function parseCues(raw){
   return rows.map(({en,zh},i)=>['Part '+(i+1),en.trim(),zh.trim()]);
 }
 
+export function parseProfile(raw){
+  const data=JSON.parse(raw);
+  if(Array.isArray(data))return {parts:parseCues(raw)};
+  const parts=parseCues(JSON.stringify(data.cues));
+  const files=['EN','ZH'].map(lang=>{
+    const encoded=data.pdfs?.[lang];
+    if(typeof encoded!=='string'||encoded.length>1500000)throw Error();
+    const binary=atob(encoded);
+    if(!binary.startsWith('%PDF-')||!binary.trimEnd().endsWith('%%EOF'))throw Error();
+    return new Blob([Uint8Array.from(binary,c=>c.charCodeAt(0))],{type:'application/pdf'});
+  });
+  return {parts,files};
+}
+
 export function setupCues($){
   const key='buddy-intro-v1';
   const info=$('import-status');
-  function render(parts){
+  let urls=[];
+  function render({parts,files=[]}){
+    urls.forEach(url=>URL.revokeObjectURL(url));
+    urls=files.map(file=>URL.createObjectURL(file));
+    for(const id of ['copies','reference','saved-copies']){
+      const box=$(id);
+      box.hidden=!urls.length;
+      box.replaceChildren(...urls.map((url,i)=>{
+        const link=document.createElement('a');
+        link.href=url;link.target='_blank';link.rel='noopener';
+        link.textContent=i?'中文简历':'English résumé';
+        return link;
+      }));
+    }
     $('forget').hidden=!parts.length;
     info.textContent=parts.length?'Three parts saved here. Review each before sending.':'Choose a JSON file with three English and Chinese pairs.';
     $('cues').replaceChildren();
@@ -33,20 +60,21 @@ export function setupCues($){
       $('cues').append(button);
     }
   }
-  render([]);
-  try{const data=localStorage.getItem(key);if(data)render(parseCues(data));}
+  render({parts:[]});
+  try{const data=localStorage.getItem(key);if(data)render(parseProfile(data));}
   catch{info.textContent='Could not load this device’s introduction.';}
   $('import').onchange=async e=>{
     const file=e.target.files[0];e.target.value='';
     if(!file)return;
     try{
-      if(file.size>16000)throw Error();
-      const raw=await file.text(),parts=parseCues(raw);
-      localStorage.setItem(key,raw);render(parts);
-    }catch{info.textContent='Could not save. Check browser storage and choose three en/zh pairs under 600 characters each.';}
+      if(file.size>3100000)throw Error();
+      const raw=await file.text(),profile=parseProfile(raw);
+      if(localStorage.getItem(key)&&!confirm('Replace this browser’s introduction and any bundled résumés?'))return;
+      localStorage.setItem(key,raw);render(profile);
+    }catch{info.textContent='Could not save. Check browser storage and choose a valid profile or three en/zh pairs.';}
   };
   $('forget').onclick=()=>{
-    try{localStorage.removeItem(key);render([]);}
+    try{localStorage.removeItem(key);render({parts:[]});}
     catch{info.textContent='Unable to remove. Check browser storage.';}
   };
 }
