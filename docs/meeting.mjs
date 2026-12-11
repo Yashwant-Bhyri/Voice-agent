@@ -94,7 +94,7 @@ const errors={
   configuration:'Provider unavailable. Choose Cloudflare AI. 请选择其他服务。',
   host_cooldown:'Too many incorrect host codes. Try again in 10 minutes, or use free mode.',
   access_required:'Check the private host code. 请检查主持人代码。',
-  access_code_required:'Enter the 8-digit host PIN or longer password saved in Cloudflare. No spaces or API keys.',
+  access_code_required:'Enter your Cloudflare host code (8 characters minimum). No spaces or API keys.',
   room_full:'This invite is already in use. 请创建新房间。',
   room_code_invalid:'Check the 20-character room code. 请检查房间代码。',
   room_unavailable:'Invite expired or invalid. 请重新扫码。',
@@ -195,7 +195,7 @@ function info(){
   const mode=$('engine').value;
   if($('code').value)status('请点击加入会议。 Tap Join meeting.');
   else if(mode==='cloud')status(health.cloud?'Speak naturally. You’ll hear a translation after each pause.':'Check your network or use the offline phrases.',!health.cloud);
-  else if(!health.qwen)status(health.hostEntered&&!health.settings?.host?'Replace FAIR_ACCESS_CODE with 8 random digits, deploy, then check again.':'Finish setup below or choose Cloudflare AI for free.',true);
+  else if(!health.qwen)status(health.hostEntered&&!health.settings?.host?'Replace FAIR_ACCESS_CODE with 8 random characters, deploy, then check again.':'Finish setup below or choose Cloudflare AI for free.',true);
   else status(mode==='omni'?'Speak in English. HR hears polished Mandarin. You hear their reply in English, even if they interrupt. Alibaba charges apply.':'Continuous translation. Alibaba usage charges apply.');
   update();
 }

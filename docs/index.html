@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=8" type="module"></script>
+  <script src="./meeting.mjs?v=9" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
   <link rel="stylesheet" href="./meeting.css?v=8">
@@ -350,13 +350,13 @@
                 <span>DASHSCOPE_API_KEY</span><b id="realtime-key"></b>
                 <span>FAIR_ACCESS_CODE</span><b id="realtime-hostflag"></b>
               </div>
-              <p>Use the Beijing workspace ID (the first part of API Host, e.g. llm-…) and its API key. For the host code use 8 random digits or a longer password. Keep it separate from the API key.</p>
+              <p>Use the Beijing workspace ID (the first part of API Host, e.g. llm-…) and its API key. For the host code use at least 8 characters without spaces. Keep it separate from the API key.</p>
               <button id="realtime-recheck" class="secondary">Check again</button>
             </section>
             <div id="realtime-private" hidden class="stack">
               <label for="realtime-access">Host code · FAIR_ACCESS_CODE</label>
-              <input id="realtime-access" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128" placeholder="8-digit PIN or longer password">
-              <p>Keep your DashScope key in Cloudflare. Alibaba usage charges apply.</p>
+              <input id="realtime-access" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="8" maxlength="128" placeholder="Host code · 8 characters minimum">
+              <p>Enter your private code from Cloudflare. Eight letters or digits work. Alibaba usage charges apply.</p>
             </div>
             <button id="realtime-create" class="primary" disabled>New meeting</button>
           </section>

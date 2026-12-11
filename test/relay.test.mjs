@@ -202,3 +202,18 @@ test('eight-digit PIN with leading zero works and global five-failure cooldown s
     assert.deepEqual(db.prepare('SELECT * FROM usage').all(),[]);
   }finally{db.close();}
 });
+
+test('eight mixed characters work from the meeting client to a Qwen room, seven are rejected',async()=>{
+  const {createRealtimeRoom}=await import('../docs/realtime-client.mjs');
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'aB3cD7z2'};
+  const hub=new FairHub({storage:{sql:{exec(){return {toArray:()=>[]};}}}},env);
+  const fetchImpl=(url,opts)=>hub.fetch(new Request(url,opts));
+  try{
+    assert.equal(configured({...env,FAIR_ACCESS_CODE:'aB3cD7z'}),false);
+    await assert.rejects(createRealtimeRoom(base,{mode:'omni',accessCode:'aB3cD7z',fetchImpl}));
+    const host=await createRealtimeRoom(base,{mode:'omni',accessCode:env.FAIR_ACCESS_CODE,fetchImpl});
+    assert.equal(host.role,'en');
+    assert.equal(host.mode,'omni');
+    assert.equal(host.code.length,20);
+  }finally{for(const room of hub.rooms.values())room.end();}
+});

@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=8#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=9#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -25,7 +25,7 @@ In the fair-interpreter Worker, open Settings → Runtime variables and secrets 
 | --- | --- |
 | DASHSCOPE_WORKSPACE_ID | Mainland China (Beijing) Model Studio workspace ID |
 | DASHSCOPE_API_KEY | Key for that workspace with the chosen model enabled |
-| FAIR_ACCESS_CODE | Separate random 8-digit PIN or longer password (8–128 printable ASCII characters without spaces). Never share this with attendees. |
+| FAIR_ACCESS_CODE | Separate random host code of at least 8 characters (8–128 printable ASCII characters without spaces). Never share this with attendees. |
 
 Choose Qwen 3.8 Omni Flash Realtime and click Check again, or reload. The lobby defaults to Omni once configured. The public /rt/health endpoint reports format and presence flags only. Enter only FAIR_ACCESS_CODE in the host field. Keep it private and separate from the 20-character guest invitation.
 
