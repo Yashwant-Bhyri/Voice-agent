@@ -4,7 +4,23 @@ import {Buffer} from 'node:buffer';
 
 const alphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const makeCode=()=>Array.from(randomBytes(20),n=>alphabet[n&31]).join('');
-const seat=role=>({role,token:randomBytes(24).toString('base64url'),credit:64000,last:Date.now(),seen:Date.now()});
+// PCM arrives in 20 ms frames. Device clocks and WebSocket delivery can
+// disagree with wall time. Each phone has independent, bounded allowances.
+const FRAME_MS=20, BURST_FRAMES=150, FLOOD_FRAMES=500;
+const seat=role=>({role,token:randomBytes(24).toString('base64url'),seen:Date.now(),
+  forwardFrames:BURST_FRAMES,inputFrames:FLOOD_FRAMES,lastAudio:0});
+function admitAudio(s,now){
+  const elapsed=Math.max(0,now-s.lastAudio);
+  s.lastAudio=Math.max(s.lastAudio,now);
+  // Allow 53 frames/s upstream (50 nominal). Skip temporary excess without
+  // building a backlog. Only sustained or extreme input trips the safety cap.
+  s.inputFrames=Math.min(FLOOD_FRAMES,s.inputFrames+elapsed*75/1000)-1;
+  if(s.inputFrames<0)return 'limit';
+  s.forwardFrames=Math.min(BURST_FRAMES,s.forwardFrames+elapsed*53/1000);
+  if(s.forwardFrames<1)return 'skip';
+  s.forwardFrames--;
+  return 'send';
+}
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&
   /^[!-~]{24,128}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const json=(obj,status=200)=>Response.json(obj,{status,headers:{'cache-control':'no-store'}});
@@ -25,7 +41,7 @@ export default {
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:1500,qwenCheck:true});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:1500,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -119,9 +135,9 @@ export class Room {
     if(data instanceof ArrayBuffer){
       if(!this.active||s.muted||s.textOnly)return;
       if(data.byteLength!==640)return this.end('invalid_audio');
-      s.credit=Math.min(64000,s.credit+Math.max(0,now-s.last)*32)-data.byteLength;
-      s.last=now;
-      if(s.credit<0)return this.end('input_limit');
+      const admission=admitAudio(s,now);
+      if(admission==='limit')return this.end('input_limit');
+      if(admission==='skip')return;
       if(this.mode!=='check'&&now-(s.activityAt||0)>220){
         const samples=new Int16Array(data);
         let power=0;

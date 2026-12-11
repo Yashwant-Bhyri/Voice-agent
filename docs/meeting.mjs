@@ -2,7 +2,7 @@ import {notebook,openNotebook} from './notebook.mjs?v=11';
 import {meetingTones} from './buddy.mjs';
 import makeQr from './qrcode-lib.mjs';
 import * as lib from './realtime-client.mjs?v=13';
-import {checkRelay} from './check.mjs';
+import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
 const status=(text,error=false)=>{ $('status').textContent=text;$('status').dataset.error=String(error); };
@@ -144,6 +144,7 @@ const errors={
   room_request_failed:'Cannot reach the meeting service. Check both directions or reload.',
   room_request_timeout:'The meeting service timed out. Check your network and try again.',
   relay_disconnected:'Meeting socket disconnected. Run Check both directions.',
+  input_limit:'Audio arrived too fast. Reload both phones and start a new room. 音频数据过快，请双方刷新并重新建会。',
   invite_expired:'Invite expired after 3 minutes. Create another room. 邀请已过期。',
   provider_quota:'Check Alibaba balance, quota and rate limits.',
   realtime_audio_unavailable:'Open in Safari or Chrome and enable audio. 请允许音频权限。',
@@ -511,8 +512,8 @@ async function testConnection(sample,probe=false,quick=false){
         if(outcome.clip&&$('tests').open)playClip(outcome.clip);
       }
     }else{
-      await checkRelay(origin);
-      if(mine===epoch)result.textContent='Passed · Audio crossed both ways. No mic or AI used.';
+      const count=await checkRelay(origin,{signal:checkController.signal});
+      if(mine===epoch)result.textContent='Passed · '+count+' frames each way, including delayed audio. No mic or AI used.';
     }
   }catch(e){
     if(mine===epoch){

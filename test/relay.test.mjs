@@ -346,3 +346,90 @@ test('workspace routing, key and model permission errors remain distinct even wi
   reply={code:'BadRequest',message:'The model is unavailable in this workspace.'};
   assert.equal(await checkQwen(env,'omni'),'provider_model_request');
 });
+
+test('25 minutes of overlapping mic frames tolerate independent clock drift and repeated 2.5s delivery stalls',t=>{
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  const {room}=pair('omni');
+  const {en,zh}=room.seats;
+  const frame=new ArrayBuffer(640);
+  let left=0,right=0;
+  try{
+    en.ws=new Socket();zh.ws=new Socket();
+    en.push=()=>left++;zh.push=()=>right++;
+    room.ready(en);room.ready(zh);
+    // Drive one phone at 51 fps with a burst every 10 s, the other at 50.
+    const start=now;
+    let sent=0;
+    for(let ms=0;ms<1500000;ms+=20){
+      now=start+ms;
+      room.receive(zh,frame);
+      const local=ms%10000;
+      if(local<2480)continue;
+      const due=Math.floor((ms+20)*51/1000);
+      while(sent<due){room.receive(en,frame);sent++;}
+      assert.ok(!room.closed);
+    }
+    assert.equal(left,76500);
+    assert.equal(right,75000);
+  }finally{room.end();}
+});
+
+test('excess audio stays bounded per phone and normal input immediately resumes',t=>{
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  const {room,a,b,connect}=pair('check'),left=connect(a),right=connect(b);
+  const frame=new ArrayBuffer(640);
+  const count=ws=>ws.sent.filter(x=>x instanceof ArrayBuffer).length;
+  try{
+    for(let i=0;i<200;i++)left.message(frame);
+    assert.equal(count(right),150);
+    right.message(frame);assert.equal(count(left),1);
+    for(let i=0;i<100;i++){now+=20;left.message(frame);}
+    assert.equal(count(right),250);
+    assert.ok(!room.closed);
+    right.message(new ArrayBuffer(642));
+    assert.equal(left.sent.at(-1).code,'invalid_audio');
+  }finally{room.end();}
+});
+
+test('sustained double-speed input still ends the room and caps forwarding',t=>{
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  const {room,a,b,connect}=pair('check'),left=connect(a),right=connect(b);
+  const frame=new ArrayBuffer(640);
+  try{
+    for(let i=0;i<2100&&!room.closed;i++){now+=10;left.message(frame);}
+    assert.ok(room.closed);
+    assert.equal(left.sent.at(-1).code,'input_limit');
+    assert.equal(right.sent.at(-1).code,'input_limit');
+    assert.ok(right.sent.filter(x=>x instanceof ArrayBuffer).length<=150+53*21);
+  }finally{room.end();}
+});
+
+test('browser relay check exercises actual room handlers and rejects a missing frame',async t=>{
+  const {checkRelay}=await import('../docs/check.mjs');
+  const hub=new FairHub({storage:{sql:{exec(){}}}},{});
+  t.mock.method(globalThis,'fetch',(url,opts)=>hub.fetch(new Request(url,opts)));
+  const Original=globalThis.WebSocket;
+  t.after(()=>{globalThis.WebSocket=Original;});
+  let drop=false;
+  globalThis.WebSocket=class {
+    constructor(){
+      const server=this.server=new Socket();
+      hub.accept(server);
+      server.send=data=>queueMicrotask(()=>this.onmessage({data}));
+      queueMicrotask(()=>this.onopen());
+    }
+    send(data){
+      if(typeof data==='string')this.server.message(JSON.parse(data));
+      else if(!drop||data[0]!==14)this.server.message(data.buffer);
+    }
+    close(){this.server.close();}
+  };
+  assert.equal(await checkRelay(base),150);
+  assert.equal(hub.rooms.size,0);
+  drop=true;
+  await assert.rejects(checkRelay(base),/interrupted/);
+  assert.equal(hub.rooms.size,0);
+});

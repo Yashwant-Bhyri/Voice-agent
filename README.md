@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=13#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=14#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -9,7 +9,7 @@ Use an up-to-date Safari or Chrome with the screen awake. The separate practice 
 3. Both use earbuds for Full duplex (the default on Omni), consent and tap **Connect / 连接**. Allow microphone access when prompted. Speak in short sentences and pause. With Full duplex on you can interrupt while hearing the other voice. Incoming Qwen audio gets softer during local speech. If either phone echoes, turn Full duplex off before connecting to pause its microphone during playback.
 4. **Leave / 离开** closes both streams. Rooms end after 25 minutes. If a device loses connection, start a fresh room. Confirm names and numbers with the speaker.
 
-**Check both directions** sends two distinct artificial audio frames through separate WebSockets and verifies their contents. It never records, calls a model or plays sound. It only tests the connection on the device running the check.
+**Check both directions** verifies 150 numbered synthetic audio frames each way through separate WebSockets. Each side sends 125 frames together to simulate delayed delivery, then 25 at normal speed. The check verifies the contents, order and destination. It never records, calls a model or plays sound. It only tests the connection on the device running the check.
 
 ## Engines
 
