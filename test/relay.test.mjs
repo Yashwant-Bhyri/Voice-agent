@@ -256,7 +256,8 @@ test('host-only Qwen check compares the Beijing host and waits for session.updat
   assert.deepEqual(reservations,[['qwen-check',12]]);
   const [url,opts]=mock.mock.calls[0].arguments;
   assert.equal(url,'https://ws-demo.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime');
-  assert.equal(opts.headers['X-DashScope-WorkSpace'],'ws-demo');
+  assert.equal(opts.method,'GET');
+  assert.deepEqual(opts.headers,{Upgrade:'websocket',Authorization:'Bearer '+env.DASHSCOPE_API_KEY,'User-Agent':'MeetingBuddy/1.0'});
   assert.equal(opts.redirect,'manual');
   assert.ok(!JSON.stringify(opts).includes(env.FAIR_ACCESS_CODE));
 });
@@ -282,4 +283,27 @@ test('Qwen HTTP, DNS and session failures return safe distinct reasons',async t=
   await tick();ws.message({type:'session.created'});
   ws.message({type:'error',error:{code:'InvalidParameter',message:env.DASHSCOPE_API_KEY}});
   assert.equal(await checking,'provider_settings');assert.ok(ws.closed);
+});
+test('HTTP 400 distinguishes endpoint, model, gateway, protocol and unknown failures without leaking response data',async t=>{
+  const {checkQwen}=await import('../providers.mjs');
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-demo',DASHSCOPE_API_KEY:'test-key-only',FAIR_ACCESS_CODE:'01234567'};
+  let body;
+  const mock=t.mock.method(globalThis,'fetch',async()=>new Response(body,{status:400}));
+  const cases=[
+    [JSON.stringify({code:'BadRequest.IllegalEndpoint',message:'private'}),'provider_workspace'],
+    [JSON.stringify({error:{code:'invalid_request_error',message:'You must provide a model parameter.'}}),'provider_model_request'],
+    [JSON.stringify({header:{error_code:'InvalidApiKey'}}),'provider_access'],
+    [JSON.stringify({Code:'InvalidParameter',Message:'业务空间异常'}),'provider_workspace'],
+    [JSON.stringify({code:'unknown',message:env.DASHSCOPE_API_KEY}),'provider_request_400'],
+    ['<html>400 Bad Request</html>','provider_gateway_400'],
+    ['Invalid Sec-WebSocket-Key','provider_ws_headers'],
+    ['secret '+env.FAIR_ACCESS_CODE,'provider_http_400'],
+    [null,'provider_http_400'],
+    ['a'.repeat(8300),'provider_http_400']
+  ];
+  for(const [value,expected] of cases){
+    body=value;
+    assert.equal(await checkQwen(env,'omni'),expected);
+  }
+  assert.equal(mock.mock.callCount(),cases.length,'never retry with other credentials, models or hosts');
 });

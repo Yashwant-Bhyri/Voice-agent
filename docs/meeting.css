@@ -280,3 +280,7 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 }
 @media(max-width:365px){.meet-kicker{display:none}.meter{display:none}.meet-top h2{font-size:.87rem}.meet-top{padding-inline:8px}}
 @media(prefers-reduced-motion:reduce){#realtime-sheet *,#realtime-sheet *:before,#realtime-sheet *:after {animation:none!important;transition:none!important}}
+
+#realtime-sheet #realtime-checkstatus {background:#193835;color:#b8f2df;border-radius:12px;padding:12px;margin:0 0 12px}
+#realtime-sheet #realtime-checkstatus[data-error=true] {color:#ffb7ad;background:#e9676715}
+#realtime-sheet #realtime-checkhint {font-size:.79rem}

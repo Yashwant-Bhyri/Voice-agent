@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=11" type="module"></script>
+  <script src="./meeting.mjs?v=12" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
-  <link rel="stylesheet" href="./meeting.css?v=11">
+  <link rel="stylesheet" href="./meeting.css?v=12">
   <script src="./app.js?v=4" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -336,6 +336,7 @@
         <button id="realtime-review" class="secondary" hidden>Review meeting summary →</button>
         <h3 id="realtime-panel-title">Start a meeting</h3>
         <p id="realtime-status" role="status">Checking connection…</p>
+        <p id="realtime-checkstatus" role="status" hidden></p>
         <div id="realtime-setup" class="stack">
           <div class="segmented" id="realtime-tabs">
             <button id="realtime-hosttab" aria-pressed="true">Host</button>
@@ -365,6 +366,8 @@
               <p>Only the host needs this code. Alibaba usage charges apply.</p>
             </div>
             <button id="realtime-create" class="primary" disabled>New meeting</button>
+            <p id="realtime-checkhint" hidden>Checks the selected model without audio. One provider session, no meeting slot.</p>
+            <button id="realtime-quickcheck" class="secondary" hidden>Check Qwen connection</button>
           </section>
           <section id="realtime-joinbox" hidden>
             <div class="stack">
@@ -383,7 +386,7 @@
               <div id="realtime-preflight" class="stack" hidden>
                 <label for="realtime-expected">Compare Beijing API Host (optional)</label>
                 <input id="realtime-expected" type="password" placeholder="ws-… or Beijing Base URL" maxlength="180" autocomplete="off" spellcheck="false">
-                <button id="realtime-probe" class="secondary">Check Qwen connection</button>
+                <button id="realtime-probe" class="secondary">Compare &amp; check Qwen</button>
                 <p>Opens one provider session. No mic or voice generation. Never enter an API key here.</p>
               </div>
               <button id="realtime-sample" class="secondary">Test sample speech</button>

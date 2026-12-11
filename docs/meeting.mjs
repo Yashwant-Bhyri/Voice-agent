@@ -32,6 +32,7 @@ $('jot').oninput=()=>{
 };
 function selectGuest(guest){
   if(member||busy)return;
+  show('checkstatus',false);
   show('host',!guest);
   if(guest){$('access').value=$('expected').value='';$('tests').open=false;}
   else $('code').value='';
@@ -113,6 +114,10 @@ function renderQr(value) {
 const errors={
   sample_timeout:'No complete translation and audio received. Check provider access and try again.',
   provider_closed:'Alibaba closed the connection. Start a new meeting.',
+  provider_model_request:'HTTP 400 · The response mentions the model. Confirm access to the selected realtime model in Beijing.',
+  provider_ws_headers:'HTTP 400 · The gateway rejected the WebSocket handshake headers. Report this to the relay maintainer.',
+  provider_gateway_400:'HTTP 400 · The gateway returned an HTML error page. Compare the Beijing API Host before another meeting.',
+  provider_request_400:'HTTP 400 · The endpoint rejected the request without a recognized cause. Compare the Beijing API Host in Audio & connection tests.',
   provider_unavailable:'Run Check Qwen connection to diagnose the relay.',
   provider_network:'The relay could not reach Beijing. Compare the API Host in the connection test.',
   provider_tls:'Secure connection to Beijing failed. Check the workspace host and try later.',
@@ -155,6 +160,7 @@ const errors={
   session_expired:'25 minutes elapsed. Start another room. 请重新创建房间。',
 };
 function message(e){
+  if(e?.code==='provider_http_400')return 'HTTP 400 · WebSocket rejected before audio. Compare the Beijing API Host in Audio & connection tests. 请检查北京业务空间。';
   const http=/^provider_http_([1-5]\d\d)$/.exec(e?.code);
   if(http)return 'Beijing WebSocket returned HTTP '+http[1]+'. '+(http[1][0]==='5'?'Retry later or choose Cloudflare AI.':'Check the selected model and API Host.');
   return Object.hasOwn(errors,e?.code)?errors[e.code]:null;
@@ -210,6 +216,9 @@ function update(){
   $('guesttab').setAttribute('aria-pressed',String(guest));
   $('hosttab').disabled=$('guesttab').disabled=busy;
   show('preflight',paid&&health.qwenCheck);
+  show('quickcheck',paid&&health.qwenCheck&&ok);
+  show('checkhint',paid&&health.qwenCheck&&ok);
+  $('quickcheck').disabled=busy||!ok;
   $('probe').disabled=busy||!ok;
   $('expected').disabled=busy;
   $('library').disabled=busy;
@@ -281,6 +290,7 @@ async function refresh(){
 function reset(){
   ++epoch;
   tones.leave(chimes&&sound);
+  show('checkstatus',false);
   const finished=book,at=epoch;
   book=null;pad=false;
   $('jot').value=$('highlights').textContent=$('expected').value='';
@@ -312,6 +322,7 @@ function reset(){
 }
 async function setup(host){
   if(busy||member)return;
+  show('checkstatus',false);
   const mine=++epoch;busy=true;update();status('Connecting… 正在连接…');
   try{
     await probing;
@@ -422,7 +433,7 @@ function start(){
 }
 $('replay').onclick=()=>{if(replayText&&sound)speak(replayText);};
 $('engine').onchange=()=>{
-  clearTest();manual=true;$('result').textContent='';$('access').value='';info();
+  show('checkstatus',false);clearTest();manual=true;$('result').textContent='';$('access').value='';info();
 };
 $('recheck').onclick=async()=>{
   $('recheck').disabled=true;status('Checking configuration…');await refresh();
@@ -462,11 +473,14 @@ $('form').onsubmit=e=>{
     setTimeout(()=>$('send').disabled=false,1100);
   }
 };
-async function testConnection(sample,probe=false){
+async function testConnection(sample,probe=false,quick=false){
   if(busy||member)return;
   const mine=++epoch,mode=$('engine').value;
   clearTest();checkController=new AbortController();
-  const result=$('result');
+  show('checkstatus',quick);
+  $('result').textContent='';
+  const result=quick?$('checkstatus'):$('result');
+  let compared=false;
   busy=true;update();result.dataset.error='false';
   result.textContent=probe?'Checking the Beijing session…':sample?'Testing sample speech with '+names[mode]+'…':'Testing both directions…';
   try{
@@ -474,9 +488,10 @@ async function testConnection(sample,probe=false){
     if(mine!==epoch)return;
     if(probe){
       const workspace=$('expected').value;
+      compared=!!workspace.trim();
       $('expected').value='';
       await lib.checkQwenConnection(origin,{mode,accessCode:$('access').value.trim(),workspace,signal:checkController.signal});
-      if(mine===epoch)result.textContent=names[mode]+' accepted the session settings. Test both voices next.';
+      if(mine===epoch)result.textContent=(compared?'Workspace matches. ':'')+names[mode]+' accepted the session settings. Test both voices next.';
     }else if(sample){
       const {checkSpeech}=await import('./voice-check.mjs?v=10');
       if(mine!==epoch)return;
@@ -492,13 +507,18 @@ async function testConnection(sample,probe=false){
   }catch(e){
     if(mine===epoch){
       result.dataset.error='true';
-      result.textContent=message(e)||(sample?'Sample interrupted. Check both directions before retrying.':'Unable to complete the relay check. Try another network.');
+      const matched=compared&&/^provider_/.test(e?.code);
+      const advice=matched&&['provider_http_400','provider_gateway_400','provider_request_400'].includes(e?.code)
+        ?'HTTP 400 · '+({provider_gateway_400:'HTML response',provider_request_400:'Unrecognized provider response',provider_http_400:'No specific reason returned'})[e.code]+'. Confirm the key and realtime model access in this Beijing workspace.'
+        :null;
+      result.textContent=(matched?'Workspace matches. ':'')+(advice||message(e)||(sample?'Sample interrupted. Check both directions before retrying.':'Unable to complete the relay check. Try another network.'));
     }
   }finally{if(mine===epoch){
     busy=false;update();
-    if($('tests').open)result.scrollIntoView({block:'nearest'});
+    if(quick||$('tests').open)result.scrollIntoView({block:'nearest'});
   }}
 }
+$('quickcheck').onclick=()=>testConnection(false,true,true);
 $('probe').onclick=()=>testConnection(false,true);
 $('check').onclick=()=>testConnection(false);
 $('sample').onclick=()=>testConnection(true);

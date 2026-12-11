@@ -1,6 +1,6 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=11#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=12#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
@@ -18,7 +18,7 @@ The deployed meeting UI has two participant tiles, active speaker indicators, el
 
 ## Engineering
 
-Run node --test test/*.test.mjs with Node 24. All 29 passed locally. Browser verification covered two joined Cloudflare clients, concurrent typed questions in both languages, synthetic English speech to Mandarin, PCM transport and teardown. Automated tests use simulated Alibaba endpoints. No real Alibaba call was made during verification.
+Run node --test test/*.test.mjs with Node 24. All 30 passed locally. Browser verification covered two joined Cloudflare clients, concurrent typed questions in both languages, synthetic English speech to Mandarin, PCM transport and teardown. Automated tests use simulated Alibaba endpoints. No real Alibaba call was made during verification.
 
 Main deploys the Worker (worker.mjs, providers.mjs, wrangler.toml), Pages gateway (gateway/build.mjs plus the INTERPRETER service binding), and GitHub Pages (docs). The Pages gateway is the preferred public address. Reuse the same site and browser for local data. An active Worker deployment can interrupt calls. The UI entry point is docs/meeting.mjs, audio is in docs/realtime-client.mjs and docs/pcm-worklet.mjs, diagnostics in docs/voice-check.mjs, and local storage in docs/notebook.mjs. See README.md for limits and privacy.
 
@@ -31,3 +31,7 @@ Main deploys the Worker (worker.mjs, providers.mjs, wrangler.toml), Pages gatewa
 ## Verification after rollout · v11 polish
 
 Production v10 reported meetingSeconds 1500 with qwenCheck enabled. The two-way relay passed. Two Cloudflare keyboard-only tabs joined, reached live, opened host notes and ended together. No microphone, AI sample or actual phone was used. Checked host, guest and notebook layouts at 390 px. v11 aligns the clock with relay readiness, improves the Notes and CC toggle, and protects notebook edits when switching entries or replacing the résumé.
+
+## v12 · HTTP 400 before WebSocket upgrade
+
+The failing browser showed v9 UI with a newer relay error. The upstream HTTP 400 precedes session.created, model instructions and microphones. The exact cause is unconfirmed. The Worker uses the dedicated Beijing host for routing, omits the redundant workspace header and identifies the client with User-Agent. It categorizes bounded rejection bodies without exposing their contents. The lobby has a direct Check Qwen connection button. Under Audio & connection tests, the host can compare the exact Beijing Base URL from their console with the stored setting. Only the first host label goes to the relay, following host authentication. No change to the saved secrets or automatic fallback. Confirm a successful private check before attempting a paid paired session.

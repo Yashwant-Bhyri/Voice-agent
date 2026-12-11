@@ -51,10 +51,21 @@ export function failureCode(e){
 }
 function rejection(code,fallback){
   if(/quota|rate.?limit|balance|overdue|throttl|arrear|allocat|insufficient|concurren/i.test(code))return 'provider_quota';
-  if(/workspace|endpoint\.accessdenied/i.test(code))return 'provider_workspace';
+  if(/workspace|endpoint\.accessdenied|illegalendpoint|invalidendpoint/i.test(code))return 'provider_workspace';
   if(/model.*(notfound|invalid|unsupported|notexist|notopen|access)|invalidmodel/i.test(code))return 'provider_model';
   if(/auth|denied|permission|api.?key|forbidden/i.test(code))return 'provider_access';
   return fallback;
+}
+// No provider text, credentials or request identifiers cross the relay boundary.
+function badRequest(text,obj){
+  const detail=String(obj?.error?.message??obj?.message??obj?.Message??obj?.header?.message??text);
+  if(/workspace|business space|illegal endpoint|invalid endpoint|业务空间|工作空间/i.test(detail))return 'provider_workspace';
+  if(/invalid (?:api[ _-]?)?key|api[ _-]?key (?:is )?(?:invalid|missing)|invalid token|authentication failed/i.test(detail))return 'provider_access';
+  if(/\bmodel\b|model[_-]?(?:name|id|notfound)|模型/i.test(detail))return 'provider_model_request';
+  if(/sec-websocket|websocket handshake|websocket upgrade|upgrade header|connection header|not a websocket/i.test(detail))return 'provider_ws_headers';
+  if(/<html\b|<!doctype html/i.test(text))return 'provider_gateway_400';
+  if(obj)return 'provider_request_400';
+  return 'provider_http_400';
 }
 async function rejectedUpgrade(res){
   const status=res.status;
@@ -72,8 +83,11 @@ async function rejectedUpgrade(res){
       if((size+=value.byteLength)>8192)return fallback;
       parts.push(value);
     }
-    const obj=JSON.parse(Buffer.concat(parts).toString('utf8'));
-    return rejection(obj?.error?.code||obj?.code||'',fallback);
+    const text=Buffer.concat(parts).toString('utf8');
+    let obj;
+    try{obj=JSON.parse(text);}catch{ /* some gateways use plain text or HTML */ }
+    const code=obj?.error?.code||obj?.code||obj?.Code||obj?.header?.error_code||obj?.error?.type||'';
+    return rejection(code,status===400?badRequest(text,obj):fallback);
   }catch{return fallback;}
   finally{void reader.cancel().catch(()=>{});}
 }
@@ -85,8 +99,11 @@ export async function openQwen(env,mode) {
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),12000);
   try{
-    const response=await fetch(url,{headers:{Upgrade:'websocket',Authorization:'Bearer '+env.DASHSCOPE_API_KEY,
-      'X-DashScope-WorkSpace':workspace},redirect:'manual',signal:controller.signal});
+    // The dedicated Beijing hostname already selects the workspace. Let Workers
+    // generate the protocol headers and avoid a second workspace selector.
+    const response=await fetch(url,{method:'GET',headers:{Upgrade:'websocket',
+      Authorization:'Bearer '+env.DASHSCOPE_API_KEY,'User-Agent':'MeetingBuddy/1.0'},
+      redirect:'manual',signal:controller.signal});
     if(!response.webSocket)throw new ConnectionFailure(await rejectedUpgrade(response));
     return response.webSocket;
   }catch(e){
