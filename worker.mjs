@@ -43,7 +43,7 @@ export default {
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:0,phoneGraceMs:PHONE_GRACE_MS,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:0,phoneGraceMs:PHONE_GRACE_MS,phoneResumeVersion:2,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -240,7 +240,9 @@ export class Room {
     const m=JSON.parse(data);
     if(m.type==='stop')this.end();
     else if(m.type==='pong')return;
-    else if(m.type==='mic_ready'&&this.active&&!s.micReady){
+    else if(m.type==='mic_ready'&&this.active){
+      // A returning browser confirms its existing capture graph again.
+      if(s.micReady)return;
       s.micReady=true;this.presence(s,s.textOnly?'typing':'listening');
     }else if(m.type==='mute'&&typeof m.muted==='boolean'){
       if(s.muted===m.muted)return;

@@ -4,7 +4,9 @@
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v19
+## Current status · v19.1
+
+The first live switch during rollout ended with peer_closed. The next switched routes but exposed a duplicate mic_ready signal that caused invalid_control. The relay now accepts repeat confirmations. Check phoneResumeVersion 2 in health. The new integration test runs two real client state machines through the hub and switches each in turn.
 
 A phone socket failure formerly ended both seats immediately. Its original trigger is unknown. Both production routes passed 1,000 numbered frames per direction on v18. Qwen and actual device microphones require separate testing. On v19 check phoneGraceMs 60000. The same browser tab retries via the two fixed entry points. Both mics stop forwarding during recovery. The relay requires the original seat token, preserves consent and never starts a second provider session for a returning phone. Leave ends the call when connected. A closed tab cannot restore a seat. Provider errors and Worker restarts can still terminate a session.
 

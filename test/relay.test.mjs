@@ -608,6 +608,7 @@ test('rapid cues and replies are separate ordered messages on both phones',()=>{
 
 for(const mode of ['omni','translate'])test(mode+' restores a dropped phone without replacing upstreams or retaining stale audio',async t=>{
   const {room,left,right,sockets,advance,reservations,connect,a}=await liveQwen(t,mode,true);
+  left.message({type:'mic_ready'});
   sendPacket(right,10);
   left.message(new ArrayBuffer(640));
   left.close();
@@ -617,6 +618,9 @@ for(const mode of ['omni','translate'])test(mode+' restores a dropped phone with
   assert.equal(sockets[1].sent.length,2);
   await advance(12000);
   const resumed=connect({...a,resume:true,muted:true});
+  resumed.message({type:'mute',muted:true});
+  resumed.message({type:'mic_ready'});
+  assert.ok(!room.closed);
   assert.equal(resumed.sent[0].type,'ready');
   assert.deepEqual(right.sent.at(-1),{type:'link',paused:false});
   assert.equal(reservations.mock.callCount(),1);
@@ -667,4 +671,44 @@ test('a failed phone write starts a bounded grace period, while Leave ends immed
   t.mock.timers.tick(1);
   assert.equal(right.sent.at(-1).code,'phone_timeout');
   assert.ok(room.closed);
+});
+
+test('actual text-only clients reconnect in turn and exchange messages through the hub',async t=>{
+  const {createRealtimeClient}=await import('../docs/realtime-client.mjs');
+  const {room,hub,a,b}=pair('cloud');
+  const wires=[],chats=[[],[]],errors=[];
+  const clients=[a,b].map((member,i)=>{
+    class Wire extends EventTarget{
+      constructor(){
+        super();wires[i]=this;
+        this.readyState=0;
+        const server=this.server=new Socket();
+        server.send=data=>queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{data})));
+        hub.accept(server);
+        queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));});
+      }
+      send(data){this.server.message(JSON.parse(data));}
+      close(){
+        if(this.readyState===3)return;
+        this.readyState=3;this.server.close();this.dispatchEvent(new Event('close'));
+      }
+    }
+    return createRealtimeClient({relay:base,member,textOnly:true,websocket:Wire,
+      onError:e=>errors.push(e.code),onTranscript:line=>chats[i].push(line.text)});
+  });
+  t.after(()=>{clients.forEach(c=>c.stop());room.end();});
+  await Promise.all(clients.map(c=>c.start()));await tick();
+  for(let i=0;i<2;i++){
+    const original=wires[i];
+    original.close();await tick();
+    assert.equal(clients[1-i].state().peerOffline,true);
+    await new Promise(resolve=>setTimeout(resolve,400));
+    assert.notEqual(wires[i],original);
+    assert.deepEqual(errors,[]);
+    assert.ok(clients.every(c=>c.state().peerReady));
+    assert.ok(clients[i].sendMessage('test '+i));await tick();
+  }
+  assert.deepEqual(chats,[['test 0','test 1'],['test 0','test 1']]);
+  clients[0].stop();await tick();
+  assert.equal(clients[1].state().phase,'ended');
 });
