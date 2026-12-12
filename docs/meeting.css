@@ -309,3 +309,9 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 #realtime-sheet .profile-links a,#realtime-sheet #realtime-setup .profile-links a {display:inline-flex;align-items:center;min-height:44px;border-radius:12px;color:#b8d6ff;background:#243554;padding:8px 14px;font-size:.9rem}
 #realtime-sheet #realtime-bar:has(#realtime-resume:not([hidden])) {flex-wrap:wrap;row-gap:8px}
 #realtime-sheet #realtime-bar #realtime-resume {flex:0 0 100%;min-height:44px;font-size:1rem;background:#376cfc;color:white;border-radius:12px}
+#realtime-stock-buttons {display:flex;gap:7px;flex-wrap:wrap}
+#realtime-sheet #realtime-stock-buttons button {width:auto;min-height:40px;padding:7px 12px;font-size:.88rem;color:#dfe9ff;background:#263046;border:1px solid #47546d;border-radius:20px}
+#realtime-sheet #realtime-stock-preview {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;line-height:1.55;padding:12px;background:#1c4c45;border-radius:12px}
+#realtime-sheet #realtime-stats {font-size:.83rem;color:#bdc9de;white-space:pre-line}
+#realtime-sheet #realtime-route {margin-bottom:10px}
+#realtime-sheet #realtime-route summary {cursor:pointer;font-size:.83rem;color:#a9c3ff}

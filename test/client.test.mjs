@@ -468,3 +468,71 @@ test('a stalled resume times out without ending the room',async t=>{
     assert.equal(client.state().audioPaused,true);
   }finally{client.stop();}
 });
+
+test('meeting route switches after loss, resumes once and blocks stale media',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let consent=0;
+  const h=harness({member:{...member,mode:'omni'},relay:'https://fair-voice-bridge.pages.dev',onStorageConsent:()=>consent++});
+  t.after(()=>h.client.stop());
+  await h.client.start();
+  const first=FakeSocket.instances.at(-1);
+  const packet={...ready,mode:'omni',messages:true};
+  first.open();first.receive(packet);await quiet();
+  const worklet=Worklet.instance,old=worklet.controls.at(-1).generation;
+  first.close(1006);
+  assert.equal(h.client.state().capturing,false);
+  assert.equal(h.client.sendMessage('test'),false);
+  t.mock.timers.tick(300);
+  const next=FakeSocket.instances.at(-1);
+  assert.equal(next.url,'wss://fair-interpreter.123040005.workers.dev/rt/ws');
+  next.open();
+  assert.equal(next.sent[0].resume,true);
+  assert.equal(next.sent[0].token,member.token);
+  first.receive({type:'ended'});
+  assert.equal(h.client.state().reconnecting,true);
+  next.receive(packet);
+  assert.equal(h.client.state().capturing,true);
+  assert.equal(h.grants(),1);assert.equal(consent,1);
+  worklet.emit(new ArrayBuffer(640),old);
+  assert.ok(!next.sent.some(x=>x instanceof ArrayBuffer));
+  worklet.emit(new ArrayBuffer(640));
+  assert.equal(next.sent.at(-1).byteLength,640);
+  next.receive({type:'link',paused:true});
+  assert.equal(h.client.state().capturing,false);
+  h.client.setMuted(true);
+  next.receive({type:'link',paused:false});
+  assert.equal(h.client.state().capturing,false);
+  assert.deepEqual(h.errors,[]);
+});
+
+test('a lost heartbeat retries briefly and stale handshakes cannot outlive Leave',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=harness({member:{...member,mode:'omni'}});
+  await h.client.start();
+  const first=FakeSocket.instances.at(-1);first.open();
+  first.receive({...ready,mode:'omni'});await quiet();
+  first.receive({type:'ping'});
+  t.mock.timers.tick(28000);
+  assert.equal(h.client.state().lossReason,'heartbeat');
+  t.mock.timers.tick(300);
+  const second=FakeSocket.instances.at(-1);
+  second.dispatchEvent(new Event('error'));
+  const count=FakeSocket.instances.length;
+  h.client.stop();t.mock.timers.tick(75000);
+  assert.equal(FakeSocket.instances.length,count);
+  assert.equal(h.track.stopped,true);
+  assert.deepEqual(h.errors,[]);
+});
+
+test('first live heartbeat can go missing, retries end with a specific error',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=harness({member:{...member,mode:'omni'}});
+  await h.client.start();
+  const first=FakeSocket.instances.at(-1);first.open();
+  first.receive({...ready,mode:'omni'});await quiet();
+  t.mock.timers.tick(28000);
+  assert.equal(h.client.state().lossReason,'heartbeat');
+  t.mock.timers.tick(60001);
+  assert.deepEqual(h.errors,['relay_timeout']);
+  assert.equal(h.track.stopped,true);
+});

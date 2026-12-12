@@ -7,6 +7,7 @@ const makeCode=()=>Array.from(randomBytes(20),n=>alphabet[n&31]).join('');
 // PCM arrives in 20 ms frames. Device clocks and WebSocket delivery can
 // disagree with wall time. Each phone has independent, bounded allowances.
 const FRAME_MS=20, BURST_FRAMES=150, FLOOD_FRAMES=500;
+const PHONE_GRACE_MS=60000;
 const RECONNECT_MS=[250,1200];
 const seat=role=>({role,token:randomBytes(24).toString('base64url'),seen:Date.now(),
   forwardFrames:BURST_FRAMES,inputFrames:FLOOD_FRAMES,lastAudio:0});
@@ -42,7 +43,7 @@ export default {
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     let res;
     if(req.method==='GET'&&path==='/rt/health'){
-      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:0,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
+      res=json({cloud:!!env.AI,qwen:configured(env),settings:settings(env),hostEntered:!!env.FAIR_ACCESS_CODE,version:2,meetingSeconds:0,phoneGraceMs:PHONE_GRACE_MS,qwenCheck:true,audioBurstMs:BURST_FRAMES*FRAME_MS,qwenRetries:RECONNECT_MS.length});
     }else{
       // A single small event hub coordinates clients arriving at different edges.
       const hub=env.HUB.get(env.HUB.idFromName('fair-v1'));
@@ -67,9 +68,52 @@ export class Room {
     const s=this.seats[role]??=seat(role);
     return {role,mode:this.mode,code:this.code,token:s.token};
   }
+  deliver(s,msg){
+    if(this.closed||!s.ws)return;
+    try{send(s.ws,msg);}catch{this.detach(s,s.ws);}
+  }
   broadcast(msg){
-    if(this.closed)return;
-    for(const s of Object.values(this.seats))if(s.ws)try{send(s.ws,msg);}catch{this.end('peer_closed');}
+    for(const s of Object.values(this.seats))this.deliver(s,msg);
+  }
+  disconnected(){
+    return Object.values(this.seats).some(s=>s.grace);
+  }
+  detach(s,ws){
+    if(this.closed||s.ws!==ws)return;
+    if(!s.resumable)return this.end('peer_closed');
+    s.ws=null;
+    s.grace=setTimeout(()=>this.end('phone_timeout'),PHONE_GRACE_MS);
+    for(const p of Object.values(this.seats))p.flush?.();
+    close(ws);
+    this.broadcast({type:'link',paused:true});
+  }
+  sendReady(p){
+    this.deliver(p,{type:'ready',role:p.role,mode:this.mode,
+      messages:!!(this.seats.en.messages&&this.seats.zh.messages),
+      saveCaptions:!!(this.seats.en.save&&this.seats.zh.save),
+      audioMode:'pcm16',inputRate:16000,outputRate:24000,
+      seconds:this.mode==='check'?30:0,paused:this.disconnected()});
+  }
+  reattach(s,ws,m){
+    // Seat ownership was checked by FairHub. Keep the original consent,
+    // microphone mode, quota and upstreams. Ignore late events from old sockets.
+    const old=s.ws;
+    clearTimeout(s.grace);s.grace=null;
+    s.ws=ws;s.seen=Date.now();
+    s.muted=m.muted===true;
+    close(old);
+    if(this.active){
+      this.sendReady(s);
+      for(const p of Object.values(this.seats)){
+        this.deliver(s,{type:'recovery',role:p.role,paused:!!p.recovering});
+        this.deliver(s,{type:'presence',role:p.role,activity:p.muted?'muted':p.textOnly?'typing':'listening'});
+      }
+      this.presence(s,s.muted?'muted':s.textOnly?'typing':'listening');
+    }else{
+      this.deliver(s,{type:'peer',ready:false});
+      void this.start();
+    }
+    this.broadcast({type:'link',paused:this.disconnected()});
   }
   presence(s,activity){
     this.broadcast({type:'presence',role:s.role,activity});
@@ -78,14 +122,14 @@ export class Room {
     this.broadcast({type:'transcript',source,kind,text,turnId,final});
   }
   audio(source,data){
-    if(!this.closed)send(this.seats[other(source)].ws,data);
+    if(!this.disconnected())this.deliver(this.seats[other(source)],data);
   }
   end(reason){
     if(this.closed)return;
     this.closed=true; this.hub.rooms.delete(this.code);
     clearTimeout(this.timer); clearInterval(this.heartbeat);
     for(const s of Object.values(this.seats)){
-      clearTimeout(s.retryTimer);clearTimeout(s.configureTimer);
+      clearTimeout(s.grace);clearTimeout(s.retryTimer);clearTimeout(s.configureTimer);
       s.flush?.();
       try{send(s.ws,reason?{type:'error',code:reason}:{type:'ended'});}catch{}
       close(s.ws);
@@ -111,11 +155,14 @@ export class Room {
     else {clearTimeout(this.timer);this.expires=Infinity;}
     for(const p of Object.values(this.seats)){
       p.seen=Date.now();
-      send(p.ws,{type:'ready',role:p.role,mode:this.mode,messages:!!(this.seats.en.messages&&this.seats.zh.messages),saveCaptions:!!(this.seats.en.save&&this.seats.zh.save),audioMode:'pcm16',inputRate:16000,outputRate:24000,seconds});
+      this.sendReady(p);
     }
+    if(this.closed)return;
     this.heartbeat=setInterval(()=>{
-      if(Object.values(this.seats).some(p=>Date.now()-p.seen>35000))this.end('peer_closed');
-      else this.broadcast({type:'ping'});
+      for(const p of Object.values(this.seats)){
+        if(p.ws&&Date.now()-p.seen>35000)this.detach(p,p.ws);
+      }
+      this.broadcast({type:'ping'});
     },10000);
   }
   // Reopen only the affected upstream. Never rejoin the phones, replay
@@ -176,7 +223,7 @@ export class Room {
     if(this.closed)return;
     const now=Date.now(); s.seen=now;
     if(data instanceof ArrayBuffer){
-      if(!this.active||s.muted||s.textOnly)return;
+      if(!this.active||s.muted||s.textOnly||this.disconnected())return;
       if(data.byteLength!==640)return this.end('invalid_audio');
       const admission=admitAudio(s,now);
       if(admission==='limit')return this.end('input_limit');
@@ -283,7 +330,7 @@ export class FairHub {
     this.clients++;
     const leave=()=>{
       if(done)return;
-      done=true; clearTimeout(timeout); this.clients--; room?.end('peer_closed');close(ws);
+      done=true; clearTimeout(timeout); this.clients--; room?.detach(s,ws);close(ws);
     };
     const timeout=setTimeout(leave,7000);
     ws.binaryType='arraybuffer';
@@ -291,13 +338,19 @@ export class FairHub {
     ws.addEventListener('message',({data})=>{
       if(done)return;
       try{
-        if(room){room.receive(s,data);return;}
+        if(room){if(s.ws===ws)room.receive(s,data);return;}
         if(typeof data!=='string'||data.length>512)throw Error();
         const m=JSON.parse(data),r=this.rooms.get(m.code);
-        if(m.type!=='hello'||m.consent!==true||!r||r.started||r.expires<=Date.now()||m.mode!==r.mode)throw Error();
+        if(m.type!=='hello'||m.consent!==true||!r||r.expires<=Date.now()||m.mode!==r.mode)throw Error();
         s=Object.values(r.seats).find(p=>equal(m.token,p.token));
-        if(!s||s.ws)throw Error();
-        clearTimeout(timeout);room=r;s.ws=ws;s.messages=m.messages===true;s.save=m.saveCaptions===true;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
+        if(!s)throw Error();
+        if(m.resume===true&&s.resumable){
+          clearTimeout(timeout);room=r;r.reattach(s,ws,m);return;
+        }
+        if(s.ws||r.started)throw Error();
+        clearTimeout(timeout);room=r;s.ws=ws;
+        s.resumable=m.resumable===true&&r.mode!=='check';
+        s.messages=m.messages===true;s.save=m.saveCaptions===true;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
         room.broadcast({type:'peer',ready:false});
         if(r.mode!=='check')for(const p of Object.values(r.seats))if(p.ws)r.presence(p,'joined');
         void room.start();

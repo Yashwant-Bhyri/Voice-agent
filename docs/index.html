@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=18" type="module"></script>
+  <script src="./meeting.mjs?v=19" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
-  <link rel="stylesheet" href="./meeting.css?v=18">
+  <link rel="stylesheet" href="./meeting.css?v=19">
   <script src="./app.js?v=4" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -337,6 +337,10 @@
         <h3 id="realtime-panel-title">Start a meeting</h3>
         <p id="realtime-status" role="status">Checking connection…</p>
         <p id="realtime-checkstatus" role="status" hidden></p>
+        <details id="realtime-route" hidden>
+          <summary>Audio connection · 音频连接</summary>
+          <p id="realtime-stats"></p>
+        </details>
         <div id="realtime-setup" class="stack">
           <div class="segmented" id="realtime-tabs">
             <button id="realtime-hosttab" aria-pressed="true">Host</button>
@@ -375,6 +379,12 @@
               <input id="realtime-code" maxlength="32" autocomplete="off" spellcheck="false" placeholder="20-character code · 20 位邀请码">
               <button id="realtime-join" class="primary">Join meeting · 加入会议</button>
             </div>
+          </section>
+          <section id="realtime-stock" class="stack" hidden>
+            <b>Quick messages · 常用语</b>
+            <div id="realtime-stock-buttons"></div>
+            <p id="realtime-stock-preview" tabindex="0" hidden></p>
+            <button type="button" class="secondary" id="realtime-stock-copy" hidden>Copy · 复制</button>
           </section>
           <details id="realtime-profile">
             <summary>My introduction &amp; résumés · 个人资料</summary>
@@ -435,6 +445,7 @@
           </div>
           <button id="realtime-translate" type="button" hidden>Translate &amp; send · 翻译并发送</button>
           <div id="realtime-cues" hidden></div>
+          <button type="button" class="secondary" id="realtime-load" hidden>Load introduction · Parts 1–3</button>
           <p id="realtime-hint" role="status" hidden></p>
           <form id="realtime-form" hidden>
             <textarea id="realtime-text" rows="2" maxlength="600" placeholder="Message · 输入消息" aria-label="Message" autocomplete="off" required></textarea>

@@ -1,8 +1,8 @@
-import {setupCues} from "./cues.mjs?v=17";
+import {setupCues} from "./cues.mjs?v=19";
 import {notebook,openNotebook} from './notebook.mjs?v=16';
 import {meetingTones} from './buddy.mjs?v=16';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=18';
+import * as lib from './realtime-client.mjs?v=19';
 import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -148,6 +148,9 @@ const errors={
   check_quota:'Daily connection checks used up. Meeting quota is separate.',
   room_request_failed:'Cannot reach the meeting service. Check both directions or reload.',
   room_request_timeout:'The meeting service timed out. Check your network and try again.',
+  relay_timeout:'This phone could not reconnect in 60 seconds. Check your network and create a new room. 本机重连超时，请重新建会。',
+  phone_timeout:'The other phone did not return within 60 seconds. Create a new room. 对方重连超时，请重新建会。',
+  room_lost:'The relay no longer has this room. Start a new meeting. 房间已失效，请重新建会。',
   relay_disconnected:'Meeting socket disconnected. Run Check both directions.',
   input_limit:'Audio arrived too fast. Reload both phones and start a new room. 音频数据过快，请双方刷新并重新建会。',
   invite_expired:'Invite expired after 3 minutes. Create another room. 邀请已过期。',
@@ -189,7 +192,18 @@ function problem(e){
 let sound=true,cc=true,timer,checkController,voiceGeneration=0,checked=false,manual=false;
 const activities={},hot={};
 const pausedStreams=new Set();
-let recoveryTimer;
+let recoveryTimer,linkPaused=false,routeStats;
+function displayRoute(){
+  if(!routeStats)return;
+  const r=routeStats;
+  $('stats').textContent=[
+    r.route+' · '+r.phase,
+    'Mic frames sent: '+r.sentFrames+' · skipped: '+r.droppedInput,
+    r.mode==='cloud'?'Cloud translation uses device speech.':'Audio chunks queued for playback: '+r.receivedChunks+' · skipped: '+r.droppedOutput,
+    r.lossReason?'Last socket interruption: '+r.lossReason:''
+  ].filter(Boolean).join('\n');
+}
+$('route').ontoggle=displayRoute;
 function recovery({role,paused}){
   clearTimeout(recoveryTimer);
   if(paused)pausedStreams.add(role);else pausedStreams.delete(role);
@@ -235,6 +249,7 @@ function startClock(){
   const start=Date.now();
   const tick=()=>{
     const t=Math.floor((Date.now()-start)/1000);
+    if($('route').open)displayRoute();
     $('clock').textContent=[Math.floor(t/60),t%60].map(x=>String(x).padStart(2,'0')).join(':');
   };
   tick();timer=setInterval(tick,1000);
@@ -265,8 +280,8 @@ function update(){
   show('pad',active&&pad&&!guest);
   $('buddy').setAttribute('aria-pressed',String(pad));
   $('sheet').dataset.stage=active?'active':member?'joining':'lobby';
-  $('network').dataset.ok=String(online);
-  $('network').textContent=pausedStreams.size?'Reconnecting · 重连中':active?'Live · 通话中':online?'Online':checked?'Offline':'Connecting';
+  $('network').dataset.ok=String(online&&!linkPaused);
+  $('network').textContent=linkPaused||pausedStreams.size?'Reconnecting · 重连中':active?'Live · 通话中':online?'Online':checked?'Offline':'Connecting';
   $('panel-title').textContent=active?(pad?'Meeting notes':cc?'Captions · 字幕':'Voice meeting · 语音会议'):
     member?(guest?'准备加入会议':'Invite your guest'):guest?'加入会议':'Start a meeting';
   $('eyebrow').textContent=active?'IN MEETING':member?'GET READY':'VOICE MEETING';
@@ -297,6 +312,13 @@ function update(){
   show('cc',active);show('sound',active);show('clock',active);
   show('dialogue',active&&cc&&!pad);show('replay',!!replayText&&sound);
   show('profile',!guest&&!member);
+  const stock=$('stock');
+  if(member&&stock.parentNode!==$('controls'))$('controls').append(stock);
+  if(!member&&stock.parentNode!==$('setup'))$('profile').before(stock);
+  show('stock',!guest&&!active);
+  show('load',active&&!guest&&!pad&&$('cues').dataset.loaded!=='true');
+  $('send').disabled=linkPaused;
+  if(linkPaused)$('hint').textContent='Reconnecting. Draft kept. · 重连中，草稿已保留。';
   show('form',active&&!pad);
   show('hint',active&&!pad);
   show('cues',active&&!guest&&!pad);
@@ -331,7 +353,7 @@ async function refresh(){
   return probing;
 }
 function reset(){
-  ++epoch;
+  ++epoch;linkPaused=false;
   clearTimeout(recoveryTimer);pausedStreams.clear();
   show('resume',false);
   $('resume').disabled=false;
@@ -405,7 +427,7 @@ async function setup(host){
 }
 function speak(text){
   replayText=text;show('replay',sound);
-  if(!sound||client?.state().audioPaused)return;
+  if(!sound||linkPaused||client?.state().audioPaused)return;
   const generation=voiceGeneration;
   if(!window.speechSynthesis||!client){status('System voice unavailable · 请查看字幕。',true);return;}
   const mine=epoch,utterance=new SpeechSynthesisUtterance(text);
@@ -455,7 +477,10 @@ function start(){
     try{speechSynthesis.speak(new SpeechSynthesisUtterance(' '));}catch{}
   }
   tones.unlock();
+  routeStats={route:'Connecting',phase:'starting',sentFrames:0,droppedInput:0,receivedChunks:0,droppedOutput:0,mode:member.mode};
+  show('route',true);
   client=lib.createRealtimeClient({
+    onMetrics:m=>{if(mine===epoch)Object.assign(routeStats,m);},
     relay:origin,member,textOnly,echoGuard:!$('headphones').checked,
     saveCaptions:$('save').checked,
     onStorageConsent:allowed=>{
@@ -470,15 +495,29 @@ function start(){
     },
     onState(s){
       if(mine!==epoch)return;
+      const wasPaused=linkPaused;
+      linkPaused=s.reconnecting||s.peerOffline;
+      Object.assign(routeStats,{phase:linkPaused?'reconnecting':s.phase,route:s.route,lossReason:s.lossReason});
+      displayRoute();
       if(s.phase==='ended'){leave();return;}
       if(s.phase==='error')return;
       active=s.phase==='live';
       if(active&&!timer)startClock();
       show('resume',active&&s.audioPaused);
-      if(s.audioPaused&&voiceCount){
+      if((s.audioPaused||linkPaused)&&voiceCount){
         voiceGeneration++;voiceCount=0;window.speechSynthesis?.cancel();client?.setSpeaking(false);
       }
-      const label=s.audioPaused?'Audio paused · 音频已暂停':active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.recovering?'Mic paused · 麦克风已暂停':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
+      if(wasPaused&&!linkPaused&&active){
+        messageHint();
+        if(!pausedStreams.size){
+          clearTimeout(recoveryTimer);
+          show('checkstatus',true);
+          $('checkstatus').dataset.error='false';
+          $('checkstatus').textContent='Reconnected. Repeat anything missed. 已重新连接，请重复中断的内容。';
+          recoveryTimer=setTimeout(()=>show('checkstatus',false),7000);
+        }
+      }
+      const label=s.reconnecting?'Reconnecting this phone · 本机重连中':s.peerOffline?'Waiting for the other phone · 等待对方重连':s.audioPaused?'Audio paused · 音频已暂停':active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.recovering?'Mic paused · 麦克风已暂停':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
         s.phase==='waiting_for_peer'?'Waiting for both phones · 等待双方连接':s.phase==='requesting_microphone'?'Allow microphone · 请允许麦克风':'Connecting… 正在连接…';
       status(names[member.mode]+' · '+label);
       update();
@@ -550,6 +589,7 @@ $('text').oninput=()=>{
 function sendDraft(translate){
   const box=$('text'),text=box.value.trim();
   if(!text)return;
+  if(linkPaused){$('hint').textContent='Draft kept. Send after reconnection. · 重连后请重新发送。';return;}
   if(translate&&text.length>300){$('hint').textContent='300 characters max · 最多 300 字';return;}
   if(!(translate?client?.sendText(text):client?.sendMessage(text))){
     $('hint').textContent='Unsent. Both phones need v16. · 未发送，请双方更新版本。';return;

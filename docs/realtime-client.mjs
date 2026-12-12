@@ -209,6 +209,13 @@ export function createRealtimeClient({
   let socket, context, player, stream, input, capture, sink, echoTimer, readyTimer, sessionTimer;
   let requested, up, muted, listening, playbackPaused, forwardGate, epoch;
   let phase = 'idle', mode = null;
+  // Only these two production entry points route to the same meeting hub.
+  const pages='https://fair-voice-bridge.pages.dev';
+  const direct='https://fair-interpreter.123040005.workers.dev';
+  const alternate=origin.origin===pages?direct:origin.origin===direct?pages:null;
+  const canRetry=['cloud','omni','translate'].includes(auth.mode);
+  let retryTimer,limitTimer,openTimer,attempts=0,route=origin.origin;
+  let reconnecting=false,peerOffline=false,lossReason='';
   let messages=false, audioPaused=false, resumeAttempt=0;
   let speaking=false, watchdog, duckTimer, voicedFrames=0, softened=false;
   // Use local PCM before the network round-trip. Never stop the opposite
@@ -236,7 +243,7 @@ export function createRealtimeClient({
   epoch = 0;
 
   function snapshot() {
-    return {phase,role:auth.role,peerReady:up,muted,receiving:listening,
+    return {phase,route:route===pages?'Pages':route===direct?'Worker':'Local',role:auth.role,peerReady:up&&!reconnecting&&!peerOffline,reconnecting,peerOffline,lossReason,muted,receiving:listening,
       capturing:forwardGate,audioPaused,recovering,playbackPaused,code:auth.code,mode};
   }
   function transition(next) {
@@ -251,7 +258,7 @@ export function createRealtimeClient({
     notify(onMetrics,{sentFrames:requests,receivedChunks:received,droppedInput,droppedOutput});
   }
   function canCapture() {
-    return !closed && up && !audioPaused && !recovering && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
+    return !closed && up && !reconnecting && !peerOffline && !audioPaused && !recovering && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
       !(echoGuard && player?.isAudible());
   }
   function updateGate() {
@@ -285,6 +292,7 @@ export function createRealtimeClient({
     clearTimeout(echoTimer);
     clearTimeout(readyTimer);
     clearTimeout(sessionTimer); clearTimeout(watchdog);
+    clearTimeout(openTimer); clearTimeout(retryTimer); clearTimeout(limitTimer);
     if (signal) say({type:'stop'});
     if (capture) {
       try { capture.port.postMessage({type:'gate',open:false,generation:++gateGeneration}); } catch {}
@@ -312,6 +320,7 @@ export function createRealtimeClient({
       sessionTimer=setTimeout(()=>finish('session_expired',{signal:true}),data.seconds*1000+1500);
     notify(onStorageConsent,saveCaptions===true&&data.saveCaptions===true&&auth.role==='en');
     up = true;
+    if(auth.mode)armWatchdog();
     if(textOnly && mode==='cloud'){clearTimeout(readyTimer);say({type:'mic_ready'});transition('live');return;}
     // The connect deadline also bounds any outstanding capture grant. When
     // teardown wins the race, the late permission result is stopped below.
@@ -350,7 +359,8 @@ export function createRealtimeClient({
           listenForInterruption(frame);
           socket.send(frame);
           requests++;
-        } catch { finish('relay_disconnected'); }
+          if(requests===1||requests%25===0)metrics();
+        } catch { lost('write'); }
       };
       input = context.createMediaStreamSource(stream);
       sink = context.createGain();
@@ -367,17 +377,18 @@ export function createRealtimeClient({
       finish('microphone_unavailable',{signal:true});
     }
   }
+  function armWatchdog(){
+    clearTimeout(watchdog);
+    watchdog=setTimeout(()=>lost('heartbeat'),28000);
+  }
   function receive(event) {
     if (closed) return;
-    if(auth.mode) {
-      clearTimeout(watchdog);
-      watchdog=setTimeout(()=>finish('relay_disconnected',{signal:true}),up?42000:195000);
-    }
+    if(auth.mode&&up)armWatchdog();
     const data = event.data;
     if (data instanceof ArrayBuffer) {
       // Nothing audible until the relay verifies both members and the sender
       // has actually landed in this authenticated room.
-      if (!up || audioPaused || playbackPaused) return;
+      if (!up || reconnecting || peerOffline || audioPaused || playbackPaused) return;
       if (player.enqueue(data)) received++; else droppedOutput++;
       metrics();
       return;
@@ -386,7 +397,12 @@ export function createRealtimeClient({
     let packet;
     try { packet = JSON.parse(data); } catch { return; }
     if (!packet || typeof packet !== 'object' || Array.isArray(packet)) return;
-    if (packet.type === 'ping') {say({type:'pong'});return;}
+    if (packet.type === 'ping') {if(!say({type:'pong'}))lost('write');return;}
+    if(packet.type==='link' && typeof packet.paused==='boolean'){
+      peerOffline=packet.paused;
+      refreshLink();
+      return;
+    }
     if(up && packet.type==='recovery' && ROLES.has(packet.role) && typeof packet.paused==='boolean'){
       if(packet.role===auth.role){
         recovering=packet.paused;
@@ -400,15 +416,21 @@ export function createRealtimeClient({
        ['speaking','writing','muted','listening','joined','typing'].includes(packet.activity)){
       notify(onPresence,{role:packet.role,activity:packet.activity});return;
     }
-    if (packet.type === 'ready') { void receiveReady(packet); return; }
+    if (packet.type === 'ready') {
+      peerOffline=packet.paused===true;
+      connected();
+      void receiveReady(packet);
+      return;
+    }
     if (packet.type === 'peer') {
       if (packet.ready === false) {
         if (up) finish('peer_disconnected',{signal:true});
-        else transition('waiting_for_peer');
+        else {connected();transition('waiting_for_peer');}
       }
       return;
     }
     if (packet.type === 'error') {
+      if(reconnecting&&packet.code==='room_unavailable'){finish('room_lost');return;}
       finish(CONTROL.test(packet.code ?? '') ? packet.code : 'relay_error'); return;
     }
     if (packet.type === 'ended' || packet.type === 'stopped' || packet.type === 'stop') {
@@ -447,28 +469,75 @@ export function createRealtimeClient({
       await context.audioWorklet.addModule(WORKLET_URL.href);
       if (closed) return;
       }
-      const wsUrl = new URL('/rt/ws',origin);
-      wsUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new websocket(wsUrl);
-      socket.binaryType = 'arraybuffer';
-      socket.addEventListener('open',() => {
-        if (closed) return;
-        if (!say({type:'hello',code:auth.code,token:auth.token,consent:true,...(auth.mode?{mode:auth.mode,textOnly,saveCaptions,messages:true}:{})})) {
-          finish('relay_disconnected');return;
-        }
-        transition('waiting_for_peer');
-      });
-      socket.addEventListener('message',receive);
-      socket.addEventListener('error',() => { if (!closed) finish('relay_disconnected'); });
-      socket.addEventListener('close',event => {
-        if (closed) return;
-        finish(event.code === 1000 ? 'stopped' : 'relay_disconnected');
-      });
-
       transition('connecting');
+      connectSocket();
     } catch {
       if (!closed) finish('realtime_audio_unavailable');
     }
+  }
+  function refreshLink(){
+    if(reconnecting||peerOffline){
+      clearTimeout(echoTimer);listening=false;
+      restoreVolume();player?.silence();
+    }
+    updateGate();
+    notify(onState,snapshot());
+  }
+  function connected(){
+    clearTimeout(openTimer);
+    if(!reconnecting)return;
+    clearTimeout(limitTimer);clearTimeout(retryTimer);
+    reconnecting=false;attempts=0;
+    if(up){
+      say({type:'mute',muted:muted||audioPaused});
+      if(phase==='live')say({type:'mic_ready'});
+    }
+    refreshLink();
+  }
+  function lost(reason){
+    if(closed)return;
+    if(!canRetry)return finish('relay_disconnected');
+    clearTimeout(openTimer);clearTimeout(watchdog);
+    const old=socket;socket=null;
+    try{old?.close();}catch{}
+    if(!reconnecting){
+      reconnecting=true;
+      lossReason=reason;
+      limitTimer=setTimeout(()=>finish('relay_timeout'),60000);
+      refreshLink();
+    }
+    const delay=[300,1000,2000,3500][attempts]??5000;
+    retryTimer=setTimeout(connectSocket,delay);
+  }
+  function connectSocket(){
+    if(closed)return;
+    if(reconnecting){
+      attempts++;
+      if(alternate)route=route===origin.origin?alternate:origin.origin;
+    }
+    const wsUrl=new URL('/rt/ws',route);
+    wsUrl.protocol=wsUrl.protocol==='https:'?'wss:':'ws:';
+    let ws;
+    try{ws=new websocket(wsUrl);}catch{return lost('open');}
+    socket=ws;
+    const current=()=>!closed&&socket===ws;
+    ws.binaryType='arraybuffer';
+    if(canRetry)openTimer=setTimeout(()=>{if(current())lost('handshake');},12000);
+    ws.addEventListener('open',()=>{
+      if(!current())return;
+      const hello={type:'hello',code:auth.code,token:auth.token,consent:true};
+      if(auth.mode)Object.assign(hello,{mode:auth.mode,textOnly,saveCaptions,messages:true});
+      if(canRetry)Object.assign(hello,{resumable:true,resume:reconnecting,muted:muted||audioPaused});
+      if(!say(hello))return lost('hello');
+      if(!up)transition('waiting_for_peer');
+    });
+    ws.addEventListener('message',event=>{if(current())receive(event);});
+    ws.addEventListener('error',()=>{if(current())lost(ws.readyState===0?'open':'transport');});
+    ws.addEventListener('close',event=>{
+      if(!current())return;
+      if(!canRetry&&event.code===1000)return finish('stopped');
+      lost('close '+event.code);
+    });
   }
   function checkAudio(){
     if(closed || !context || phase!=='live')return;
@@ -526,9 +595,9 @@ export function createRealtimeClient({
   }
 
   function setSpeaking(value) { speaking=value;updateGate(); }
-  function sendText(text) {return up && mode==='cloud' && say({type:'text',text});}
+  function sendText(text) {return up && !reconnecting && !peerOffline && mode==='cloud' && say({type:'text',text});}
   function sendMessage(text){
-    return !closed && up && messages && typeof text==='string' && text.length<=600 &&
+    return !closed && up && !reconnecting && !peerOffline && messages && typeof text==='string' && text.length<=600 &&
       !!text.trim() && say({type:'message',text});
   }
   return Object.freeze({start,checkAudio,resumeAudio,sendMessage,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});

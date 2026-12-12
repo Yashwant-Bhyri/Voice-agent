@@ -435,7 +435,7 @@ test('browser relay check exercises actual room handlers and rejects a missing f
   assert.equal(hub.rooms.size,0);
 });
 
-async function liveQwen(t,mode='omni'){
+async function liveQwen(t,mode='omni',resumable=false){
   t.mock.timers.enable({apis:['setTimeout']});
   const {room,hub,a,b,connect}=pair(mode);
   hub.env={DASHSCOPE_WORKSPACE_ID:'ws-test',DASHSCOPE_API_KEY:'fake-api-key',FAIR_ACCESS_CODE:'01234567'};
@@ -444,14 +444,14 @@ async function liveQwen(t,mode='omni'){
   const fetchMock=t.mock.method(globalThis,'fetch',async()=>{
     const ws=new Socket();sockets.push(ws);return {webSocket:ws};
   });
-  const left=connect(a),right=connect(b);
+  const left=connect({...a,resumable}),right=connect({...b,resumable});
   t.after(()=>room.end());
   await tick();
   const configure=ws=>{ws.message({type:'session.created'});ws.message({type:'session.updated'});};
   sockets.forEach(configure);
   assert.ok(room.active);
   const advance=async ms=>{t.mock.timers.tick(ms);await tick();};
-  return {room,left,right,sockets,configure,advance,reservations,fetchMock};
+  return {room,left,right,connect,a,b,sockets,configure,advance,reservations,fetchMock};
 }
 const sendPacket=(client,n)=>{for(let i=0;i<5;i++)client.message(new Int16Array(320).fill(n).buffer);};
 
@@ -604,4 +604,67 @@ test('rapid cues and replies are separate ordered messages on both phones',()=>{
     assert.equal(new Set(rows.map(row=>row.turnId)).size,5);
     assert.ok(rows.every(row=>row.final&&row.turnId.startsWith('msg.')));
   }finally{room.end();}
+});
+
+for(const mode of ['omni','translate'])test(mode+' restores a dropped phone without replacing upstreams or retaining stale audio',async t=>{
+  const {room,left,right,sockets,advance,reservations,connect,a}=await liveQwen(t,mode,true);
+  sendPacket(right,10);
+  left.message(new ArrayBuffer(640));
+  left.close();
+  assert.deepEqual(right.sent.at(-1),{type:'link',paused:true});
+  sendPacket(right,12);
+  sockets[1].message({type:'response.audio.delta',delta:'AwAEAA=='});
+  assert.equal(sockets[1].sent.length,2);
+  await advance(12000);
+  const resumed=connect({...a,resume:true,muted:true});
+  assert.equal(resumed.sent[0].type,'ready');
+  assert.deepEqual(right.sent.at(-1),{type:'link',paused:false});
+  assert.equal(reservations.mock.callCount(),1);
+  assert.equal(sockets.length,2);
+  assert.equal(resumed.sent.some(Buffer.isBuffer),false);
+  sendPacket(resumed,20);
+  assert.equal(sockets[0].sent.length,1);
+  resumed.message({type:'mute',muted:false});
+  sendPacket(resumed,21);
+  assert.deepEqual(Buffer.from(sockets[0].sent.at(-1).audio,'base64'),Buffer.from(new Int16Array(1600).fill(21).buffer));
+  sockets[1].message({type:'response.audio.delta',delta:'AwAEAA=='});
+  assert.deepEqual([...resumed.sent.at(-1)],[3,0,4,0]);
+  assert.ok(!room.closed);
+  resumed.message({type:'stop'});
+  assert.equal(right.sent.at(-1).type,'ended');
+});
+
+test('both phones can return in either order with original consent and no stale events',t=>{
+  const {room,connect,a,b,hub}=pair('cloud');t.after(()=>room.end());
+  const left=connect({...a,resumable:true,saveCaptions:true});
+  const right=connect({...b,resumable:true,saveCaptions:false});
+  left.close();right.close();
+  const invalid=connect({...a,resume:true,token:'X'.repeat(32)});
+  assert.equal(invalid.sent[0].code,'room_unavailable');
+  const first=connect({...b,resume:true,saveCaptions:true});
+  assert.equal(first.sent[0].paused,true);
+  assert.equal(first.sent[0].saveCaptions,false);
+  const second=connect({...a,resume:true});
+  assert.equal(first.sent.at(-1).paused,false);
+  const third=connect({...a,resume:true});
+  second.message({type:'stop'});second.dispatchEvent(new Event('error'));
+  assert.ok(!room.closed);
+  assert.equal(hub.clients,2);
+  first.message({type:'stop'});
+  assert.equal(third.sent.at(-1).type,'ended');
+  assert.equal(hub.clients,0);
+});
+
+test('a failed phone write starts a bounded grace period, while Leave ends immediately',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {room,connect,a,b}=pair('cloud');t.after(()=>room.end());
+  const left=connect({...a,resumable:true}),right=connect({...b,resumable:true});
+  left.send=()=>{throw Error('offline');};
+  room.audio('zh',new ArrayBuffer(960));
+  assert.equal(right.sent.at(-1).paused,true);
+  t.mock.timers.tick(59999);
+  assert.ok(!room.closed);
+  t.mock.timers.tick(1);
+  assert.equal(right.sent.at(-1).code,'phone_timeout');
+  assert.ok(room.closed);
 });

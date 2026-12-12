@@ -1,10 +1,16 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=18#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=19#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v18
+## Current status · v19
+
+A phone socket failure formerly ended both seats immediately. Its original trigger is unknown. Both production routes passed 1,000 numbered frames per direction on v18. Qwen and actual device microphones require separate testing. On v19 check phoneGraceMs 60000. The same browser tab retries via the two fixed entry points. Both mics stop forwarding during recovery. The relay requires the original seat token, preserves consent and never starts a second provider session for a returning phone. Leave ends the call when connected. A closed tab cannot restore a seat. Provider errors and Worker restarts can still terminate a session.
+
+The host can preview stock messages while disconnected and load the private profile in a call. Audio connection shows in-memory counts and a socket event category. No raw socket reasons, credentials or message contents are included. Test a mobile network switch, phone interruption, muted recovery and both English and Mandarin audio.
+
+## Previous status · v18
 
 Temporary audio suspension now pauses the local mic and clears queued playback. The same room continues. Resume audio must be tapped on the affected phone. The relay sees a muted participant until recovery. Existing mute choices are preserved. No Worker or credential change.
 

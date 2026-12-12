@@ -1,17 +1,21 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=18#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=19#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
 1. The English speaker selects **Host**, chooses an interpreter in the meeting lobby and taps **New meeting**.
 2. The Mandarin speaker scans the QR in the phone camera and taps **加入会议**. Alternatively, open the same page, select **Join** and enter the 20-character invitation. The first guest claims the seat. Invitations expire after three minutes.
 3. Both use earbuds for Full duplex (the default on Omni), consent and tap **Connect / 连接**. Allow microphone access when prompted. Speak in short sentences and pause. With Full duplex on you can interrupt while hearing the other voice. Incoming Qwen audio gets softer during local speech. If either phone echoes, turn Full duplex off before connecting to pause its microphone during playback.
-4. **Leave / 离开** closes both streams. Live rooms have no fixed timer. End the meeting explicitly to stop billable streaming. Provider errors, quota exhaustion, disconnects and restarts can still interrupt calls. If a device loses connection, start a fresh room. Confirm names and numbers with the speaker.
+4. **Leave / 离开** closes both streams. Live rooms have no fixed timer. End the meeting explicitly to stop billable streaming. Provider errors, quota exhaustion, disconnects and restarts can still interrupt calls. If the connection drops, stay on the same page. Both phones pause forwarding while the affected phone retries the two relay routes for up to 60 seconds. Repeat anything missed once connected. Start a fresh room if the room expired. Confirm names and numbers with the speaker.
 
 If another app interrupts sound, return to this tab and tap **Resume audio · 恢复音频** on the affected phone. Text and captions remain available while connected. Repeat anything missed. If audio is still blocked, finish the other call and tap again. Closing the tab, losing the microphone track or losing the connection may require a new room.
 
+**Audio connection** shows the route, microphone frames sent and audio queued for playback. Counts do not confirm what the other person heard. Phone reconnection reuses the same seat without requesting another microphone or starting a new model session. Audio and messages sent during a network failure can be lost. Provider sessions may remain billable during recovery.
+
 ### In-meeting messages
+
+Hosts can preview and copy **Quick messages** before connecting, including while waiting for the guest. The standard phrases work without a profile. If the numbered parts are missing, use the same site, browser and phone where you imported the profile, or import it again. In the call choose **Load introduction** if needed.
 
 Refresh both phones. In the host lobby open **My introduction & résumés** and load the private profile JSON. Bundled English and Chinese PDFs appear here, in Notes and in the notebook. Removing the profile clears both bundled PDFs and the cues. A separate notebook PDF is unaffected. You can also choose a private JSON file containing an array of three objects, each with English `en` and Mandarin `zh` strings, together under 600 characters per pair. The introduction stays in local storage for that browser and site until removed. Other users of the same profile can see it. Keep the file out of GitHub. The résumé PDF is separate and is never sent to a model.
 
