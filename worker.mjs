@@ -89,6 +89,7 @@ export class Room {
   }
   sendReady(p){
     this.deliver(p,{type:'ready',role:p.role,mode:this.mode,
+      receipts:!!(this.seats.en.receipts&&this.seats.zh.receipts),
       messages:!!(this.seats.en.messages&&this.seats.zh.messages),
       saveCaptions:!!(this.seats.en.save&&this.seats.zh.save),
       audioMode:'pcm16',inputRate:16000,outputRate:24000,
@@ -252,7 +253,13 @@ export class Room {
       this.seats.en.messages&&this.seats.zh.messages&&typeof m.text==='string'&&
       m.text.trim()&&m.text.length<=600){
       this.presence(s,'writing');
-      this.caption(s.role,'source',m.text.trim(),'msg.'+crypto.randomUUID(),true);
+      const intro=s.role==='en'&&s.receipts&&this.seats.zh.receipts&&
+        typeof m.turnId==='string'&&/^msg\.intro\.[123]\.[a-f0-9-]{36}$/.test(m.turnId);
+      this.caption(s.role,'source',m.text.trim(),intro?m.turnId:'msg.'+crypto.randomUUID(),true);
+    }else if(m.type==='displayed'){
+      if(this.active&&s.role==='zh'&&s.receipts&&this.seats.en.receipts&&
+         typeof m.turnId==='string'&&/^msg\.intro\.[123]\.[a-f0-9-]{36}$/.test(m.turnId))
+        this.deliver(this.seats.en,{type:'displayed',turnId:m.turnId});
     }else if(m.type==='text'&&this.active&&s.text&&typeof m.text==='string'&&m.text.trim()&&m.text.length<=300){
       if(now-(s.lastText||0)<900)return;
       s.lastText=now; this.presence(s,'writing');s.text(m.text.trim());
@@ -379,6 +386,7 @@ export class FairHub {
         if(s.ws||r.started)throw Error();
         clearTimeout(timeout);room=r;s.ws=ws;
         s.resumable=m.resumable===true&&r.mode!=='check';
+        s.receipts=m.receipts===true;
         s.messages=m.messages===true;s.save=m.saveCaptions===true;s.textOnly=r.mode==='cloud'&&m.textOnly===true;
         room.broadcast({type:'peer',ready:false});
         if(r.mode!=='check')for(const p of Object.values(r.seats))if(p.ws)r.presence(p,'joined');

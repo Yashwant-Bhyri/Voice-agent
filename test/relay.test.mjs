@@ -758,3 +758,32 @@ test('optional sync validates three messages and stores no attachments',async()=
     assert.deepEqual(hub.hostIntroduction(),{});
   }finally{db.close();}
 });
+
+test('three host introduction parts have independent guest display receipts',t=>{
+  const {room,connect,a,b}=pair('cloud');t.after(()=>room.end());
+  const left=connect({...a,messages:true,receipts:true});
+  const right=connect({...b,messages:true,receipts:true});
+  for(const ws of [left,right])assert.equal(ws.sent.find(e=>e.type==='ready').receipts,true);
+  for(const part of [1,2,3]){
+    const turnId='msg.intro.'+part+'.'+crypto.randomUUID();
+    left.message({type:'message',turnId,text:'English\n中文'});
+    assert.equal(right.sent.at(-1).turnId,turnId);
+    left.message({type:'displayed',turnId});
+    assert.equal(left.sent.at(-1).type,'transcript');
+    right.message({type:'displayed',turnId});
+    assert.deepEqual(left.sent.at(-1),{type:'displayed',turnId});
+    if(part===1)left.message({type:'message',text:'custom'});
+  }
+  assert.deepEqual(right.sent.filter(m=>m.type==='transcript').map(m=>m.text),
+    ['English\n中文','custom','English\n中文','English\n中文']);
+});
+
+test('older guests receive normal text and never trigger a false delivery notice',t=>{
+  const {room,connect,a,b}=pair('cloud');t.after(()=>room.end());
+  const left=connect({...a,messages:true,receipts:true});
+  const right=connect({...b,messages:true});
+  assert.equal(left.sent.find(m=>m.type==='ready').receipts,false);
+  left.message({type:'message',turnId:'msg.intro.1.'+crypto.randomUUID(),text:'English\n中文'});
+  assert.equal(right.sent.at(-1).text,'English\n中文');
+  assert.ok(!right.sent.at(-1).turnId.startsWith('msg.intro.'));
+});

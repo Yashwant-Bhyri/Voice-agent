@@ -315,3 +315,16 @@ body:has(#realtime-sheet[open]) {overflow:hidden}
 #realtime-sheet #realtime-stats {font-size:.83rem;color:#bdc9de;white-space:pre-line}
 #realtime-sheet #realtime-route {margin-bottom:10px}
 #realtime-sheet #realtime-route summary {cursor:pointer;font-size:.83rem;color:#a9c3ff}
+#realtime-parts {margin:9px 0 2px}
+#realtime-parts-label {color:#bfcdf2;font-size:.81rem;font-weight:550;margin-bottom:6px}
+#realtime-parts-buttons {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#realtime-sheet #realtime-parts-buttons button {background:#315ecd;color:white;border:1px solid #6492ff;min-height:46px;font-weight:600;font-size:.93rem;border-radius:13px;padding:7px 2px}
+#realtime-sheet #realtime-parts-buttons button[data-state=delivered] {background:#164940;border-color:#45be99;color:#a6f6d8}
+#realtime-parts-buttons button[data-state=delivered]:before {content:'✓ '}
+#realtime-sheet #realtime-parts-buttons button[data-state=unknown] {border-color:#f6cb90;background:#654023}
+#realtime-sheet #realtime-caption details {margin-top:7px;color:#d4ede8;font-size:.95rem}
+#realtime-sheet #realtime-caption summary {cursor:pointer;color:#a4ecdc}
+@media(max-width:440px){
+  #realtime-sheet #realtime-parts-buttons button{font-size:.84rem}
+  #realtime-sheet[data-stage=active]:has(#realtime-parts[hidden]) #realtime-caption {max-height:clamp(225px,39dvh,410px)}
+}

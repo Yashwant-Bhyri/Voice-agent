@@ -47,7 +47,7 @@ export async function decodePreview(encoded){
   return new Blob(chunks).text();
 }
 
-export function setupCues($,sync){
+export function setupCues($,sync,sendPart){
   const key='buddy-intro-v1';
   const info=$('import-status');
   let urls=[];
@@ -74,6 +74,8 @@ export function setupCues($,sync){
     $('stock-preview').textContent='';
     $('stock-preview').hidden=$('stock-copy').hidden=true;
     $('cues').replaceChildren();
+    $('parts-buttons').replaceChildren();
+    $('parts').hidden=!parts.length||$('cues').hidden;
     for(const [label,en,zh] of [...parts,...prompts]){
       const button=document.createElement('button');
       button.type='button';button.textContent=label;button.title=en;
@@ -85,6 +87,13 @@ export function setupCues($,sync){
         $('stock-preview').focus();
       };
       $('stock-buttons').append(preview);
+      if($('parts-buttons').childElementCount<parts.length){
+        const part=$('parts-buttons').childElementCount+1;
+        button.textContent='Send '+label;
+        button.onclick=()=>sendPart(part,en+'\n'+zh,button);
+        $('parts-buttons').append(button);
+        continue;
+      }
       button.onclick=()=>{
         const box=$('text');
         if(box.value.trim()&&!confirm('Replace your unsent draft?'))return;

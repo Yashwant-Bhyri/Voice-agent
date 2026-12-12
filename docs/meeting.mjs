@@ -1,8 +1,8 @@
-import {setupCues} from "./cues.mjs?v=20";
+import {setupCues} from "./cues.mjs?v=21";
 import {notebook,openNotebook} from './notebook.mjs?v=16';
 import {meetingTones} from './buddy.mjs?v=16';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=20';
+import * as lib from './realtime-client.mjs?v=21';
 import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -33,7 +33,8 @@ async function syncIntroduction(parts){
   finally{$('sync').disabled=$('unsync').disabled=false;}
 }
 $('unsync').onclick=()=>syncIntroduction(null);
-const preloadIntroduction=setupCues($,syncIntroduction);
+const deliveries=new Map();
+const preloadIntroduction=setupCues($,syncIntroduction,sendPart);
 const preview=/^#intro=([A-Za-z0-9_-]{1,12000})$/.exec(location.hash);
 if(preview){
   history.replaceState(null,'',location.pathname+location.search+'#talk');
@@ -340,6 +341,8 @@ function update(){
   if(member&&stock.parentNode!==$('controls'))$('controls').append(stock);
   if(!member&&stock.parentNode!==$('setup'))$('profile').before(stock);
   show('stock',!guest&&!active);
+  show('parts',active&&!guest&&$('cues').dataset.loaded==='true');
+  for(const button of $('parts-buttons').children)button.disabled=linkPaused||button.dataset.state==='pending';
   show('load',active&&!guest&&!pad&&$('cues').dataset.loaded!=='true');
   $('send').disabled=linkPaused;
   if(linkPaused)$('hint').textContent='Reconnecting. Draft kept. · 重连中，草稿已保留。';
@@ -378,6 +381,12 @@ async function refresh(){
 }
 function reset(){
   ++epoch;linkPaused=false;
+  for(const item of deliveries.values())clearTimeout(item.timer);
+  deliveries.clear();
+  $('parts-label').textContent='Tap to send to HR';
+  for(const [index,button] of [...$('parts-buttons').children].entries()){
+    delete button.dataset.state;button.textContent='Send Part '+(index+1);
+  }
   clearTimeout(recoveryTimer);pausedStreams.clear();
   show('resume',false);
   $('resume').disabled=false;
@@ -489,8 +498,22 @@ function caption(f){
   const who=f.source===member.role?(member.role==='zh'?'你':'You'):(f.source==='zh'?'普通话':'English');
   p.dataset.label=who+' · '+(f.kind==='translation'?(member.role==='zh'?'译文':'Translation'):(member.role==='zh'?'原文':'Original'));
   if(message)p.dataset.label=who+' · '+(member.role==='zh'?'消息':'Message');
+  const intro=/^msg\.intro\.([123])\./.exec(f.turnId);
   p.textContent=f.text;
-  $('caption').scrollTop=$('caption').scrollHeight;
+  if(intro&&member.role==='zh'&&f.source==='en'){
+    p.dataset.label='自我介绍 · 第 '+intro[1]+' 部分';
+    p.lang='zh-Hans';
+    const split=f.text.indexOf('\n');
+    if(split>0){
+      const english=document.createElement('details'),label=document.createElement('summary');
+      label.textContent='查看英文 · English';
+      english.lang='en';
+      english.append(label,document.createTextNode(f.text.slice(0,split)));
+      p.replaceChildren(document.createTextNode(f.text.slice(split+1)),english);
+    }
+    $('caption').scrollTop+=$('caption').lastElementChild.getBoundingClientRect().top-$('caption').getBoundingClientRect().top;
+    client.acknowledge(f.turnId);
+  }else $('caption').scrollTop=$('caption').scrollHeight;
   if(member.mode==='cloud'&&f.final&&f.kind==='translation'&&f.source!==member.role)speak(f.text);
 }
 function start(){
@@ -548,6 +571,7 @@ function start(){
     },
     onPresence:p=>{if(epoch===mine)presence(p);},
     onRecovery:p=>{if(epoch===mine)recovery(p);},
+    onDisplayed:id=>{if(mine===epoch)markPart(id,'delivered');},
     onTranscript:f=>{if(mine===epoch)caption(f);},
     onError:e=>{if(mine===epoch){reset();problem(e);}},
   });
@@ -602,8 +626,34 @@ $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(invite);status('Invite copied · 邀请已复制');}
   catch{status('Scan the QR or use the code. 请扫码或输入代码。');}
 };
+function markPart(id,state){
+  const item=deliveries.get(id);
+  if(!item)return;
+  clearTimeout(item.timer);
+  const {button,part}=item;
+  button.dataset.state=state;
+  button.textContent=(state==='delivered'?'Part ':'Send Part ')+part;
+  button.disabled=linkPaused||state==='pending';
+  const label={pending:'Sending…',delivered:'Delivered to HR’s phone',unknown:'Delivery unconfirmed',sent:'Sent · receipt unavailable'}[state];
+  $('parts-label').textContent='Part '+part+' · '+label;
+}
+function sendPart(part,text,button){
+  if(!active||member?.role!=='en'||linkPaused||button.disabled)return;
+  if(button.dataset.state&&!confirm('Send Part '+part+' again?'))return;
+  const id='msg.intro.'+part+'.'+crypto.randomUUID();
+  if(!client.sendMessage(text,id)){
+    $('parts-label').textContent='Not sent. Check both phones are connected.';
+    return;
+  }
+  for(const [prior,item] of deliveries)if(item.part===part)deliveries.delete(prior);
+  const item={button,part};
+  deliveries.set(id,item);
+  markPart(id,'pending');
+  const receipts=client.state().receipts;
+  item.timer=setTimeout(()=>markPart(id,receipts?'unknown':'sent'),receipts?10000:1000);
+}
 function messageHint(){
-  $('hint').textContent=member?.role==='zh'?'消息按原文发送。':'Send shares the exact text. Tap a cue to preview.';
+  $('hint').textContent=member?.role==='zh'?'消息按原文发送。':'Tap a phrase below the captions to edit it before sending.';
 }
 $('text').oninput=()=>{
   const box=$('text');

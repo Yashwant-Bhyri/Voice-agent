@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=20#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=21#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -19,7 +19,7 @@ Open your private setup link once to load Parts 1–3. The link carries only you
 
 To use the introduction on other devices, enter your host code and choose **Save Parts 1–3 for future host sign-ins**. This optional action saves only the bilingual text to the meeting service. A successful Qwen room creation or connection check loads the saved parts automatically on a new browser. Anyone with your host code can access that text. Use **Delete synced copy** to clear the server copy. Remove saved local copies separately.
 
-Tap a numbered part or a contact prompt to preview it. Edit it and tap **Send**. Each send is one message, including both languages when provided. Typed messages are displayed verbatim and silently. Cloudflare mode also offers **Translate & send** for short text up to 300 characters. Both participants must opt in to save finalized captions and messages in the host’s notebook. The live view shows the latest 40 rows. Open **Review meeting summary → Full transcript** after leaving. Ask permission before recording contact details.
+Before connecting, tap a numbered part to preview or copy it. During the meeting, tap **Send Part 1**, **Send Part 2** or **Send Part 3** under the participant tiles to send that message immediately. This preserves the draft in the composer. The guest sees Mandarin first and can expand the English text. A checkmark confirms that the guest app added the message to the conversation. It cannot tell whether the recipient read it. Sending the same part again requires confirmation. Contact prompts still open editable drafts. Each send is one message, including both languages when provided. Typed messages are displayed verbatim and silently. Cloudflare mode also offers **Translate & send** for short text up to 300 characters. Both participants must opt in to save finalized captions and messages in the host’s notebook. The live view shows the latest 40 rows. Open **Review meeting summary → Full transcript** after leaving. Ask permission before recording contact details.
 
 **Check both directions** verifies 150 numbered synthetic audio frames each way through separate WebSockets. Each side sends 125 frames together to simulate delayed delivery, then 25 at normal speed. The check verifies the contents, order and destination. It never records, calls a model or plays sound. It only tests the connection on the device running the check.
 

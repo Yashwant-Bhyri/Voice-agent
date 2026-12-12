@@ -201,7 +201,7 @@ export class Pcm24Player {
  * are opened only after both members are ready.
  */
 export function createRealtimeClient({
-  relay,member,onState,onTranscript,onError,onMetrics,onPresence,onRecovery,
+  relay,member,onState,onTranscript,onDisplayed,onError,onMetrics,onPresence,onRecovery,
   saveCaptions=false, onStorageConsent, textOnly=false, echoGuard = true, websocket = globalThis.WebSocket,
   audioContext = globalThis.AudioContext || globalThis.webkitAudioContext,
   mediaDevices = globalThis.navigator?.mediaDevices,
@@ -219,7 +219,7 @@ export function createRealtimeClient({
   const canRetry=['cloud','omni','translate'].includes(auth.mode);
   let retryTimer,limitTimer,openTimer,attempts=0,route=origin.origin;
   let reconnecting=false,peerOffline=false,lossReason='';
-  let messages=false, audioPaused=false, resumeAttempt=0;
+  let receipts=false,messages=false, audioPaused=false, resumeAttempt=0;
   let speaking=false, watchdog, duckTimer, voicedFrames=0, softened=false;
   // Use local PCM before the network round-trip. Never stop the opposite
   // stream or discard its captions when a participant talks over playback.
@@ -246,7 +246,7 @@ export function createRealtimeClient({
   epoch = 0;
 
   function snapshot() {
-    return {phase,route:route===pages?'Pages':route===direct?'Worker':'Local',role:auth.role,peerReady:up&&!reconnecting&&!peerOffline,reconnecting,peerOffline,lossReason,muted,receiving:listening,
+    return {phase,route:route===pages?'Pages':route===direct?'Worker':'Local',role:auth.role,receipts,peerReady:up&&!reconnecting&&!peerOffline,reconnecting,peerOffline,lossReason,muted,receiving:listening,
       capturing:forwardGate,audioPaused,recovering,playbackPaused,code:auth.code,mode};
   }
   function transition(next) {
@@ -318,6 +318,7 @@ export function createRealtimeClient({
       finish('relay_audio_format_invalid'); return;
     }
     mode = data.mode;
+    receipts=data.receipts===true;
     messages=data.messages===true;
     if(Number.isInteger(data.seconds)&&data.seconds>0)
       sessionTimer=setTimeout(()=>finish('session_expired',{signal:true}),data.seconds*1000+1500);
@@ -439,6 +440,10 @@ export function createRealtimeClient({
     if (packet.type === 'ended' || packet.type === 'stopped' || packet.type === 'stop') {
       finish('stopped'); return;
     }
+    if(up&&receipts&&auth.role==='en'&&packet.type==='displayed'&&typeof packet.turnId==='string'){
+      notify(onDisplayed,packet.turnId);
+      return;
+    }
     if (up && packet.type === 'transcript' && ['source','translation'].includes(packet.kind) &&
       ROLES.has(packet.source) && typeof packet.text === 'string' && packet.text.length <= 12000 &&
       typeof packet.final === 'boolean' && typeof packet.turnId === 'string' &&
@@ -529,7 +534,7 @@ export function createRealtimeClient({
     ws.addEventListener('open',()=>{
       if(!current())return;
       const hello={type:'hello',code:auth.code,token:auth.token,consent:true};
-      if(auth.mode)Object.assign(hello,{mode:auth.mode,textOnly,saveCaptions,messages:true});
+      if(auth.mode)Object.assign(hello,{mode:auth.mode,textOnly,saveCaptions,messages:true,receipts:true});
       if(canRetry)Object.assign(hello,{resumable:true,resume:reconnecting,muted:muted||audioPaused});
       if(!say(hello))return lost('hello');
       if(!up)transition('waiting_for_peer');
@@ -599,9 +604,13 @@ export function createRealtimeClient({
 
   function setSpeaking(value) { speaking=value;updateGate(); }
   function sendText(text) {return up && !reconnecting && !peerOffline && mode==='cloud' && say({type:'text',text});}
-  function sendMessage(text){
-    return !closed && up && !reconnecting && !peerOffline && messages && typeof text==='string' && text.length<=600 &&
-      !!text.trim() && say({type:'message',text});
+  function acknowledge(turnId){
+    if(receipts&&auth.role==='zh'&&up&&!closed&&!reconnecting&&/^msg\.intro\.[123]\.[a-f0-9-]{36}$/.test(turnId))
+      say({type:'displayed',turnId});
   }
-  return Object.freeze({start,checkAudio,resumeAudio,sendMessage,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
+  function sendMessage(text,turnId){
+    return !closed && up && !reconnecting && !peerOffline && messages && typeof text==='string' && text.length<=600 &&
+      !!text.trim() && say({type:'message',text,...(receipts&&turnId?{turnId}:{})});
+  }
+  return Object.freeze({start,acknowledge,checkAudio,resumeAudio,sendMessage,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
 }

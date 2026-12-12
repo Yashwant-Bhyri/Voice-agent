@@ -1,10 +1,14 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=20#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=21#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v20
+## Current status · v21
+
+The three active host buttons send immediately. Preview and copy remain available before connecting. Guest display receipts require both clients and the Worker to support them. Older clients receive plain bilingual messages. An unconfirmed send is never automatically repeated. Test in two separate browser profiles with a custom message between parts and captions off on the guest.
+
+## Previous status · v20
 
 The public code contains no personal messages or PDFs. The private setup link supplies three bilingual messages as a gzip-compressed fragment, cleared on page load. Local profiles have priority. Optional sync is behind host authentication. SQLite stores only the three text pairs if the host requests it. Guest, free and test rooms never receive those parts automatically. Verify by reloading a fresh host browser and inspecting Quick messages before starting a meeting. Keep all personal setup links and profiles out of GitHub.
 

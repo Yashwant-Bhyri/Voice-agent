@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=20" type="module"></script>
+  <script src="./meeting.mjs?v=21" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
-  <link rel="stylesheet" href="./meeting.css?v=19">
+  <link rel="stylesheet" href="./meeting.css?v=21">
   <script src="./app.js?v=4" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -330,6 +330,10 @@
             <div class="identity"><b>普通话 <small id="realtime-zh-self" hidden>· 你</small></b><span id="realtime-zh-state">Guest</span></div>
           </article>
         </div>
+        <section id="realtime-parts" hidden aria-label="Send introduction">
+          <div id="realtime-parts-label" role="status">Tap to send to HR</div>
+          <div id="realtime-parts-buttons"></div>
+        </section>
         <div class="meet-line"><span id="realtime-model">Two participants</span><span id="realtime-length">No time limit · 不限时</span></div>
       </section>
       <section class="meet-panel">
