@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=17#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=18#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -8,6 +8,8 @@ Use an up-to-date Safari or Chrome with the screen awake. The separate practice 
 2. The Mandarin speaker scans the QR in the phone camera and taps **加入会议**. Alternatively, open the same page, select **Join** and enter the 20-character invitation. The first guest claims the seat. Invitations expire after three minutes.
 3. Both use earbuds for Full duplex (the default on Omni), consent and tap **Connect / 连接**. Allow microphone access when prompted. Speak in short sentences and pause. With Full duplex on you can interrupt while hearing the other voice. Incoming Qwen audio gets softer during local speech. If either phone echoes, turn Full duplex off before connecting to pause its microphone during playback.
 4. **Leave / 离开** closes both streams. Live rooms have no fixed timer. End the meeting explicitly to stop billable streaming. Provider errors, quota exhaustion, disconnects and restarts can still interrupt calls. If a device loses connection, start a fresh room. Confirm names and numbers with the speaker.
+
+If another app interrupts sound, return to this tab and tap **Resume audio · 恢复音频** on the affected phone. Text and captions remain available while connected. Repeat anything missed. If audio is still blocked, finish the other call and tap again. Closing the tab, losing the microphone track or losing the connection may require a new room.
 
 ### In-meeting messages
 

@@ -209,7 +209,7 @@ export function createRealtimeClient({
   let socket, context, player, stream, input, capture, sink, echoTimer, readyTimer, sessionTimer;
   let requested, up, muted, listening, playbackPaused, forwardGate, epoch;
   let phase = 'idle', mode = null;
-  let messages=false;
+  let messages=false, audioPaused=false, resumeAttempt=0;
   let speaking=false, watchdog, duckTimer, voicedFrames=0, softened=false;
   // Use local PCM before the network round-trip. Never stop the opposite
   // stream or discard its captions when a participant talks over playback.
@@ -237,7 +237,7 @@ export function createRealtimeClient({
 
   function snapshot() {
     return {phase,role:auth.role,peerReady:up,muted,receiving:listening,
-      capturing:forwardGate,recovering,playbackPaused,code:auth.code,mode};
+      capturing:forwardGate,audioPaused,recovering,playbackPaused,code:auth.code,mode};
   }
   function transition(next) {
     phase = next;
@@ -251,7 +251,7 @@ export function createRealtimeClient({
     notify(onMetrics,{sentFrames:requests,receivedChunks:received,droppedInput,droppedOutput});
   }
   function canCapture() {
-    return !closed && up && !recovering && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
+    return !closed && up && !audioPaused && !recovering && !(echoGuard&&speaking) && !muted && !!capture && context?.state === 'running' &&
       !(echoGuard && player?.isAudible());
   }
   function updateGate() {
@@ -277,6 +277,7 @@ export function createRealtimeClient({
   function finish(reason,{signal=false}={}) {
     if (closed) return;
     closed = true;
+    if(context)context.onstatechange=null;
     epoch++;
     up = false;
     listening = false;
@@ -328,7 +329,7 @@ export function createRealtimeClient({
       const tracks = stream.getAudioTracks();
       if (!tracks.length) throw new Error('no audio track');
       for (const track of tracks) {
-        track.enabled = !muted;
+        track.enabled = !muted && !audioPaused;
         track.addEventListener('ended',() => finish('microphone_stopped',{signal:true}),{once:true});
       }
       capture = new AudioWorkletNodeImpl(context,'fair-realtime-capture',{
@@ -360,7 +361,7 @@ export function createRealtimeClient({
       clearTimeout(readyTimer);
       if(auth.mode)say({type:'mic_ready'});
       transition('live');
-      updateGate();
+      checkAudio();
     } catch {
       if (closed || epoch !== current) return;
       finish('microphone_unavailable',{signal:true});
@@ -376,7 +377,7 @@ export function createRealtimeClient({
     if (data instanceof ArrayBuffer) {
       // Nothing audible until the relay verifies both members and the sender
       // has actually landed in this authenticated room.
-      if (!up || playbackPaused) return;
+      if (!up || audioPaused || playbackPaused) return;
       if (player.enqueue(data)) received++; else droppedOutput++;
       metrics();
       return;
@@ -434,13 +435,7 @@ export function createRealtimeClient({
       if (!textOnly) {
       context = new audioContext({latencyHint:'interactive'});
       player = new Pcm24Player(context,{onActivity:echoActivity,maxQueue:8000});
-      context.onstatechange = () => {
-        // Do not display a live microphone while the OS has suspended audio
-        // (for example an incoming phone call). Avoid silent automatic resume.
-        if (!closed && phase === 'live' && context.state !== 'running') {
-          finish('audio_context_interrupted',{signal:true});
-        } else updateGate();
-      };
+      context.onstatechange = checkAudio;
       // No await before resume; mobile Safari requires directly using the tap.
       const unlocking = context.resume();
       transition('preparing_audio');
@@ -475,12 +470,49 @@ export function createRealtimeClient({
       if (!closed) finish('realtime_audio_unavailable');
     }
   }
+  function checkAudio(){
+    if(closed || !context || phase!=='live')return;
+    if(context.state==='closed')return finish('audio_context_closed',{signal:true});
+    if(context.state==='running' || audioPaused)return updateGate();
+    // A phone call or a route change can suspend the graph independently
+    // of the network. Keep the room, but require a tap before sending again.
+    audioPaused=true;
+    clearTimeout(echoTimer);
+    listening=false;
+    restoreVolume();
+    player.silence();
+    for(const track of stream.getAudioTracks())track.enabled=false;
+    if(!muted)say({type:'mute',muted:true});
+    updateGate();
+    notify(onState,snapshot());
+  }
+  async function resumeAudio(){
+    if(closed || !audioPaused)return false;
+    const attempt=++resumeAttempt;
+    let timer;
+    try{
+      // Call resume synchronously inside the user's gesture. Some browsers
+      // leave its promise pending while another app owns the audio device.
+      if(context.state!=='running')await Promise.race([
+        context.resume(),
+        new Promise(resolve=>{timer=setTimeout(resolve,3500);}),
+      ]);
+    }catch{return false;}
+    finally{clearTimeout(timer);}
+    if(closed || attempt!==resumeAttempt || context.state!=='running')return false;
+    audioPaused=false;
+    for(const track of stream.getAudioTracks())track.enabled=!muted;
+    if(!muted)say({type:'mute',muted:false});
+    updateGate();
+    notify(onState,snapshot());
+    return true;
+  }
   function setMuted(value) {
     if (closed) return;
     muted = value === true;
     if(muted)restoreVolume();
-    for (const track of stream?.getAudioTracks() ?? []) track.enabled = !muted;
-    if (up) say({type:'mute',muted});
+    for (const track of stream?.getAudioTracks() ?? []) track.enabled = !muted && !audioPaused;
+    if (up && !audioPaused) say({type:'mute',muted});
     updateGate();
     notify(onState,snapshot());
   }
@@ -499,5 +531,5 @@ export function createRealtimeClient({
     return !closed && up && messages && typeof text==='string' && text.length<=600 &&
       !!text.trim() && say({type:'message',text});
   }
-  return Object.freeze({start,sendMessage,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
+  return Object.freeze({start,checkAudio,resumeAudio,sendMessage,setSpeaking,sendText,setMuted,setPlaybackPaused,state:snapshot,stop:() => finish('stopped',{signal:true})});
 }

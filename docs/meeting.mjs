@@ -2,7 +2,7 @@ import {setupCues} from "./cues.mjs?v=17";
 import {notebook,openNotebook} from './notebook.mjs?v=16';
 import {meetingTones} from './buddy.mjs?v=16';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=16';
+import * as lib from './realtime-client.mjs?v=18';
 import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -152,6 +152,7 @@ const errors={
   input_limit:'Audio arrived too fast. Reload both phones and start a new room. 音频数据过快，请双方刷新并重新建会。',
   invite_expired:'Invite expired after 3 minutes. Create another room. 邀请已过期。',
   provider_quota:'Check Alibaba balance, quota and rate limits.',
+  audio_context_closed:'The phone closed audio. Start a new room. 手机已关闭音频，请重新创建房间。',
   realtime_audio_unavailable:'Open in Safari or Chrome and enable audio. 请允许音频权限。',
   configuration:'Provider unavailable. Choose Cloudflare AI. 请选择其他服务。',
   host_cooldown:'Too many incorrect host codes. Try again in 10 minutes, or use free mode.',
@@ -332,6 +333,9 @@ async function refresh(){
 function reset(){
   ++epoch;
   clearTimeout(recoveryTimer);pausedStreams.clear();
+  show('resume',false);
+  $('resume').disabled=false;
+  $('resume').textContent='Resume audio · 恢复音频';
   tones.leave(chimes&&sound);
   show('checkstatus',false);
   const finished=book,at=epoch;
@@ -401,7 +405,7 @@ async function setup(host){
 }
 function speak(text){
   replayText=text;show('replay',sound);
-  if(!sound)return;
+  if(!sound||client?.state().audioPaused)return;
   const generation=voiceGeneration;
   if(!window.speechSynthesis||!client){status('System voice unavailable · 请查看字幕。',true);return;}
   const mine=epoch,utterance=new SpeechSynthesisUtterance(text);
@@ -470,7 +474,11 @@ function start(){
       if(s.phase==='error')return;
       active=s.phase==='live';
       if(active&&!timer)startClock();
-      const label=active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.recovering?'Mic paused · 麦克风已暂停':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
+      show('resume',active&&s.audioPaused);
+      if(s.audioPaused&&voiceCount){
+        voiceGeneration++;voiceCount=0;window.speechSynthesis?.cancel();client?.setSpeaking(false);
+      }
+      const label=s.audioPaused?'Audio paused · 音频已暂停':active?(textOnly?'Keyboard · 键盘':muted?'Muted · 已静音':s.recovering?'Mic paused · 麦克风已暂停':s.capturing?'Listening · 正在聆听':'Playing · 正在播放'):
         s.phase==='waiting_for_peer'?'Waiting for both phones · 等待双方连接':s.phase==='requesting_microphone'?'Allow microphone · 请允许麦克风':'Connecting… 正在连接…';
       status(names[member.mode]+' · '+label);
       update();
@@ -512,6 +520,20 @@ function leave(){
   status(saved?'Meeting ended. Check your notebook for saved notes.':'Meeting ended · 会议已结束');
 }
 $('stop').onclick=leave;
+$('resume').onclick=async()=>{
+  const current=client,button=$('resume');
+  if(!current||button.disabled)return;
+  button.disabled=true;
+  button.textContent='Resuming… · 正在恢复…';
+  const ok=await current.resumeAudio();
+  if(current!==client)return;
+  button.disabled=false;
+  button.textContent='Resume audio · 恢复音频';
+  if(!ok)status('Finish any phone call, then tap Resume audio again. 请结束电话后重试。',true);
+};
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)client?.checkAudio();
+});
 $('mute').onclick=()=>{muted=!muted;client?.setMuted(muted);update();};
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(invite);status('Invite copied · 邀请已复制');}

@@ -11,10 +11,10 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=17" type="module"></script>
+  <script src="./meeting.mjs?v=18" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
-  <link rel="stylesheet" href="./meeting.css?v=17">
+  <link rel="stylesheet" href="./meeting.css?v=18">
   <script src="./app.js?v=4" type="module"></script>
   <script src="./followup.mjs" type="module"></script>
 </head>
@@ -444,6 +444,7 @@
       </section>
     </main>
     <footer id="realtime-bar" hidden>
+      <button id="realtime-resume" class="primary" hidden>Resume audio · 恢复音频</button>
       <button id="realtime-mute" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0014 0m-7 7v5M9 22h6"/></svg><span>Mute</span></button>
       <button id="realtime-sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5zM15 9q3 3 0 6m3-9q6 6 0 12"/></svg><span>Speaker</span></button>
       <button id="realtime-cc" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="1.5" y="4" width="21" height="16" rx="4"/><path d="M10 10a3 3 0 100 4m8-4a3 3 0 100 4"/></svg><span>Captions</span></button>

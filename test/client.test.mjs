@@ -264,17 +264,7 @@ test('stop while permission pending disposes late tracks; invalid ready and rela
   assert.equal(disconnected.track.stopped,true);
   assert.equal(disconnected.states.at(-1).capturing,false);
 
-  const interrupted = harness();
-  await interrupted.client.start();
-  const paused = FakeSocket.instances.at(-1);
-  paused.open();
-  paused.receive(ready);
-  await quiet();
-  interrupted.Context.instance.state = 'interrupted';
-  interrupted.Context.instance.onstatechange();
-  assert.deepEqual(interrupted.errors,['audio_context_interrupted']);
-  assert.equal(interrupted.track.stopped,true);
-  assert.deepEqual(paused.sent.at(-1),{type:'stop'});
+
 });
 
 test('bootstrap isolates host code and room token; only link code is shareable',async () => {
@@ -394,4 +384,87 @@ test('Omni chat and heartbeat survive an hour without a meeting deadline',async 
   assert.equal(client.sendMessage('a'.repeat(601)),false);
   client.stop();
   assert.equal(client.sendMessage('after leave'),false);
+});
+
+async function interruptAudio(state='interrupted'){
+  const h=harness({member:{...member,mode:'omni'},echoGuard:false});
+  await h.client.start();
+  const ws=FakeSocket.instances.at(-1),ctx=h.Context.instance;
+  ws.open();ws.receive({...ready,mode:'omni',messages:true});await quiet();
+  const worklet=Worklet.instance,old=worklet.controls.at(-1).generation;
+  ws.receive(new ArrayBuffer(960));
+  ctx.state=state;
+  ctx.onstatechange();
+  return {...h,ctx,ws,worklet,old};
+}
+
+test('interruption mutes the same room and preserves chat until explicit resume',async()=>{
+  const {client,ctx,worklet,old,ws,errors,track,grants}=await interruptAudio();
+  try{
+    assert.equal(client.state().audioPaused,true);
+    assert.equal(client.state().capturing,false);
+    assert.equal(track.enabled,false);
+    assert.equal(ctx.sources[0].stopped,true);
+    assert.deepEqual(ws.sent.at(-1),{type:'mute',muted:true});
+    ctx.state='running';ctx.onstatechange();
+    ws.receive(new ArrayBuffer(960));
+    assert.equal(ctx.sources.length,1);
+    worklet.emit(new ArrayBuffer(640));
+    assert.equal(ws.sent.at(-1).type,'mute');
+    assert.equal(client.sendMessage('Can you wait?'),true);
+    assert.equal(await client.resumeAudio(),true);
+    assert.deepEqual(ws.sent.at(-1),{type:'mute',muted:false});
+    assert.equal(track.enabled,true);
+    assert.equal(grants(),1);
+    worklet.emit(new ArrayBuffer(640),old);
+    assert.equal(ws.sent.at(-1).type,'mute');
+    worklet.emit(new ArrayBuffer(640));
+    assert.equal(ws.sent.at(-1).byteLength,640);
+    ws.receive(new ArrayBuffer(960));
+    assert.equal(ctx.sources.length,2);
+    assert.deepEqual(errors,[]);
+  }finally{client.stop();}
+});
+
+test('blocked resume can be retried and respects manual mic and speaker mute',async()=>{
+  const {client,ctx,ws,track}=await interruptAudio('suspended');
+  try{
+    const original=ctx.resume;
+    ctx.resume=async()=>{throw Error('locked');};
+    assert.equal(await client.resumeAudio(),false);
+    assert.equal(ws.readyState,1);
+    client.setMuted(true);client.setPlaybackPaused(true);
+    ctx.resume=original;
+    assert.equal(await client.resumeAudio(),true);
+    assert.equal(track.enabled,false);
+    assert.equal(client.state().capturing,false);
+    ws.receive(new ArrayBuffer(960));
+    assert.equal(ctx.sources.length,1);
+    client.setMuted(false);
+    assert.equal(client.state().capturing,true);
+  }finally{client.stop();}
+});
+
+test('late audio permission cannot reopen a stopped microphone',async()=>{
+  const {client,ctx,track,ws}=await interruptAudio();
+  let resolve;
+  ctx.resume=()=>new Promise(r=>{resolve=r;});
+  const pending=client.resumeAudio();
+  client.stop();resolve();
+  assert.equal(await pending,false);
+  assert.equal(track.stopped,true);
+  assert.equal(ws.sent.at(-1).type,'stop');
+});
+
+test('a stalled resume times out without ending the room',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {client,ctx,ws}=await interruptAudio();
+  try{
+    ctx.resume=()=>new Promise(()=>{});
+    const pending=client.resumeAudio();
+    t.mock.timers.tick(3501);
+    assert.equal(await pending,false);
+    assert.equal(ws.readyState,1);
+    assert.equal(client.state().audioPaused,true);
+  }finally{client.stop();}
 });
