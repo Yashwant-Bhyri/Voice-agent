@@ -712,3 +712,49 @@ test('actual text-only clients reconnect in turn and exchange messages through t
   clients[0].stop();await tick();
   assert.equal(clients[1].state().phase,'ended');
 });
+
+test('only authenticated hosts receive the stock introduction, never a guest or free room',async t=>{
+  const env={AI:{},DASHSCOPE_WORKSPACE_ID:'ws-test',DASHSCOPE_API_KEY:'fake-api-key',FAIR_ACCESS_CODE:'01234567'};
+  const hub=new FairHub({storage:{sql:{exec:()=>({toArray:()=>[]})}}},env);
+  t.after(()=>{for(const r of hub.rooms.values())r.end();});
+  const hostIntro=t.mock.method(hub,'hostIntroduction',()=>({intro:'test-only'}));
+  const denied=post(hub,'introduction',{});
+  assert.equal(denied.status,403);
+  const auth={'X-Fair-Mode':'omni','X-Fair-Access-Code':env.FAIR_ACCESS_CODE};
+  const failed=post(hub,'rooms',{'X-Fair-Mode':'omni'});
+  assert.equal(failed.status,403);
+  for(const mode of ['cloud','check']){
+    const free=await post(hub,'rooms',{...auth,'X-Fair-Mode':mode}).json();
+    assert.equal(free.intro,undefined);
+  }
+  assert.equal(hostIntro.mock.callCount(),0);
+  for(const mode of ['omni','translate']){
+    const reply=post(hub,'rooms',{...auth,'X-Fair-Mode':mode});
+    assert.equal(reply.headers.get('cache-control'),'no-store');
+    const host=await reply.json();
+    assert.equal(host.intro,'test-only');
+    const guest=await post(hub,'join',{'X-Fair-Room':host.code}).json();
+    assert.equal(guest.intro,undefined);
+  }
+  assert.equal(hostIntro.mock.callCount(),2);
+});
+
+test('optional sync validates three messages and stores no attachments',async()=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const db=new DatabaseSync(':memory:');
+  const ctx={storage:{sql:{exec(sql,...args){
+    const rows=db.prepare(sql).all(...args);return {toArray:()=>rows};
+  }}}};
+  const env={DASHSCOPE_WORKSPACE_ID:'ws-test',DASHSCOPE_API_KEY:'fake-api-key',FAIR_ACCESS_CODE:'01234567'};
+  const hub=new FairHub(ctx,env);
+  const write=body=>hub.fetch(new Request(base+'/rt/introduction',{method:'POST',
+    headers:{'X-Fair-Access-Code':env.FAIR_ACCESS_CODE},body:JSON.stringify(body)}));
+  try{
+    const parts=Array(3).fill({en:'Hello',zh:'你好'});
+    assert.equal((await write({parts:[]})).status,400);
+    assert.equal((await write({parts,pdfs:'unused'})).status,200);
+    assert.deepEqual(new FairHub(ctx,env).hostIntroduction(),{intro:JSON.stringify(parts)});
+    assert.equal((await write({remove:true})).status,200);
+    assert.deepEqual(hub.hostIntroduction(),{});
+  }finally{db.close();}
+});

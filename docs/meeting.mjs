@@ -1,8 +1,8 @@
-import {setupCues} from "./cues.mjs?v=19";
+import {setupCues} from "./cues.mjs?v=20";
 import {notebook,openNotebook} from './notebook.mjs?v=16';
 import {meetingTones} from './buddy.mjs?v=16';
 import makeQr from './qrcode-lib.mjs';
-import * as lib from './realtime-client.mjs?v=19';
+import * as lib from './realtime-client.mjs?v=20';
 import {checkRelay} from './check.mjs?v=14';
 const $=id=>document.getElementById('realtime-'+id);
 const show=(id,visible)=>{if($(id))$(id).hidden=!visible;};
@@ -14,7 +14,31 @@ const routes=local?[location.origin]:location.origin===base?[base,bridge]:[bridg
 let origin=routes[0], probing, replayText='';
 const names={cloud:'Cloudflare AI',omni:'Qwen Omni',translate:'Qwen LiveTranslate'};
 let health={},member,client,invite,busy=false,epoch=0,active=false,muted=false,voiceCount=0;
-setupCues($);
+async function syncIntroduction(parts){
+  const info=$('import-status');
+  const code=$('access').value.trim();
+  if(!/^[!-~]{8,128}$/.test(code)||/^sk-/i.test(code)){
+    info.textContent='Select Qwen and enter your private host code above first.';return;
+  }
+  if(!parts&&!confirm('Delete the synced introduction? The copy on this device will remain.'))return;
+  $('sync').disabled=$('unsync').disabled=true;
+  try{
+    const res=await fetch(origin+'/rt/introduction',{method:'POST',credentials:'omit',
+      redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(18000),
+      headers:{'Content-Type':'application/json','X-Fair-Access-Code':code},
+      body:JSON.stringify(parts?{parts}:{remove:true})});
+    if(!res.ok)throw Error();
+    info.textContent=parts?'Saved. Your next Qwen host sign-in will load these parts.':'Synced introduction deleted.';
+  }catch{info.textContent='Could not sync. Check your code and connection. Your local copy is unchanged.';}
+  finally{$('sync').disabled=$('unsync').disabled=false;}
+}
+$('unsync').onclick=()=>syncIntroduction(null);
+const preloadIntroduction=setupCues($,syncIntroduction);
+const preview=/^#intro=([A-Za-z0-9_-]{1,12000})$/.exec(location.hash);
+if(preview){
+  history.replaceState(null,'',location.pathname+location.search+'#talk');
+  void preloadIntroduction(preview[1],true);
+}
 const rows=new Map();
 let book=null,saveLine=false,pad=false,localClip,stopMicTest,reviewId,chimes=true;
 const tones=meetingTones();
@@ -399,7 +423,7 @@ async function setup(host){
     if(mine!==epoch)return;
     const mode=$('engine').value;
     const workspace=host&&mode!=='cloud'?$('expected').value:'';
-    const m=host?await lib.createRealtimeRoom(origin,{mode,accessCode:$('access').value.trim(),workspace}):
+    const m=host?await lib.createRealtimeRoom(origin,{mode,accessCode:$('access').value.trim(),workspace,onIntroduction:preloadIntroduction}):
       await lib.joinRealtimeRoom(origin,$('code').value.trim());
     if(mine!==epoch)return;
     if(!Object.hasOwn(names,m.mode))throw Error();
@@ -622,7 +646,7 @@ async function testConnection(sample,probe=false,quick=false){
       compared=!!workspace.trim();
       if(!quick&&!compared)throw new lib.RealtimeError('workspace_format');
       if(/^sk-/i.test(workspace.trim()))$('expected').value='';
-      await lib.checkQwenConnection(origin,{mode,accessCode:$('access').value.trim(),workspace,signal:checkController.signal});
+      await lib.checkQwenConnection(origin,{mode,onIntroduction:preloadIntroduction,accessCode:$('access').value.trim(),workspace,signal:checkController.signal});
       if(mine===epoch)result.textContent=(compared?'Workspace matches. ':'')+names[mode]+' accepted the session settings. Test both voices next.';
     }else if(sample){
       const {checkSpeech}=await import('./voice-check.mjs?v=10');

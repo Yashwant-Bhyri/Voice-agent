@@ -29,7 +29,25 @@ export function parseProfile(raw){
   return {parts,files};
 }
 
-export function setupCues($){
+export async function decodePreview(encoded){
+  if(!/^[A-Za-z0-9_-]{1,12000}$/.test(encoded))throw Error();
+  const bytes=Uint8Array.from(atob(encoded.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+  const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const chunks=[];
+  let size=0;
+  try{
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      size+=value.length;
+      if(size>12000)throw Error();
+      chunks.push(value);
+    }
+  }finally{await reader.cancel();}
+  return new Blob(chunks).text();
+}
+
+export function setupCues($,sync){
   const key='buddy-intro-v1';
   const info=$('import-status');
   let urls=[];
@@ -47,7 +65,9 @@ export function setupCues($){
       }));
     }
     $('forget').hidden=!parts.length;
-    info.textContent=parts.length?'Three parts saved here. Review each before sending.':'Choose a JSON file with three English and Chinese pairs.';
+    $('sync').hidden=!parts.length;
+    $('sync').onclick=()=>sync(parts.map(([,en,zh])=>({en,zh})));
+    info.textContent=parts.length?'Parts 1–3 are ready on this device. Tap a part to preview it.':'Open your private setup link or import a profile. Synced parts load when you create a Qwen meeting.';
     $('cues').dataset.loaded=String(!!parts.length);
     $('load').hidden=!!parts.length||$('cues').hidden;
     $('stock-buttons').replaceChildren();
@@ -82,9 +102,27 @@ export function setupCues($){
       $('stock-copy').textContent='Copied · 已复制';
     }catch{$('stock-copy').textContent='Select the text above to copy · 请选中上方文字复制';}
   };
+  let saved=false;
   render({parts:[]});
-  try{const data=localStorage.getItem(key);if(data)render(parseProfile(data));}
-  catch{info.textContent='Could not load this device’s introduction.';}
+  try{
+    const data=localStorage.getItem(key);
+    if(data){render(parseProfile(data));saved=true;}
+  }catch{info.textContent='Could not load this device’s introduction.';}
+  async function preload(value,encoded=false){
+    if(saved)return;
+    try{
+      const raw=encoded?await decodePreview(value):value;
+      const parts=parseCues(raw);
+      const profile={parts};
+      if(saved)return;
+      render(profile);
+      try{
+        localStorage.setItem(key,JSON.stringify(parts.map(([,en,zh])=>({en,zh}))));saved=true;
+      }catch{info.textContent='Introduction loaded for this visit. Browser storage is unavailable.';}
+    }catch{
+      if(!saved)info.textContent='Introduction unavailable. Use the private preview link or import your profile.';
+    }
+  }
   $('import').onchange=async e=>{
     const file=e.target.files[0];e.target.value='';
     if(!file)return;
@@ -92,11 +130,12 @@ export function setupCues($){
       if(file.size>3100000)throw Error();
       const raw=await file.text(),profile=parseProfile(raw);
       if(localStorage.getItem(key)&&!confirm('Replace this browser’s introduction and any bundled résumés?'))return;
-      localStorage.setItem(key,raw);render(profile);
+      localStorage.setItem(key,raw);render(profile);saved=true;
     }catch{if(!$('cues').hidden)$('hint').textContent='Profile not loaded. Check your JSON file and browser storage.';info.textContent='Could not save. Check browser storage and choose a valid profile or three en/zh pairs.';}
   };
   $('forget').onclick=()=>{
-    try{localStorage.removeItem(key);render({parts:[]});}
+    try{localStorage.removeItem(key);saved=false;render({parts:[]});}
     catch{info.textContent='Unable to remove. Check browser storage.';}
   };
+  return preload;
 }

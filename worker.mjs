@@ -264,9 +264,30 @@ export class FairHub {
   constructor(ctx,env){
     this.env=env;this.rooms=new Map();this.clients=0;
     this.sql=ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS introduction (id TEXT PRIMARY KEY, cues TEXT NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS usage (kind TEXT PRIMARY KEY, day INTEGER, count INTEGER)');
   }
-  // Only aggregate counts survive a restart. No audio, credentials or transcripts.
+  // The single host can opt into cross-device sync of text only.
+  async saveIntroduction(req){
+    const size=Number(req.headers.get('Content-Length'));
+    if(size>12000)return fail('invalid_introduction');
+    const body=await req.json().catch(()=>null);
+    if(body?.remove===true){
+      this.sql.exec("DELETE FROM introduction WHERE id='default'");
+      return json({saved:false});
+    }
+    const parts=body?.parts;
+    if(!Array.isArray(parts)||parts.length!==3||!parts.every(row=>
+      ['en','zh'].every(k=>typeof row?.[k]==='string'&&row[k].trim())&&row.en.length+row.zh.length<600))
+      return fail('invalid_introduction');
+    const text=JSON.stringify(parts.map(({en,zh})=>({en,zh})));
+    this.sql.exec("INSERT OR REPLACE INTO introduction VALUES ('default',?)",text);
+    return json({saved:true});
+  }
+  hostIntroduction(){
+    const intro=this.sql.exec("SELECT cues FROM introduction WHERE id='default'").toArray()[0]?.cues;
+    return intro?{intro}:{};
+  }
   // One host for the entire fair. All routes and both Alibaba modes share
   // this cooldown, which survives reconnects, restarts and IP changes.
   authorizeHost(input,now=Date.now()){
@@ -299,6 +320,12 @@ export class FairHub {
       return new Response(null,{status:101,webSocket:client});
     }
     if(req.method!=='POST')return fail('method_not_allowed',405);
+    if(path==='/rt/introduction'){
+      if(!configured(this.env))return fail('configuration',503);
+      const denial=this.authorizeHost(req.headers.get('X-Fair-Access-Code'));
+      if(denial)return fail(denial,denial==='host_cooldown'?429:403);
+      return this.saveIntroduction(req);
+    }
     if(path==='/rt/rooms'||path==='/rt/qwen-check'){
       const mode=req.headers.get('X-Fair-Mode');
       if(Object.hasOwn(MODELS,mode)){
@@ -310,14 +337,14 @@ export class FairHub {
         if(expected&&workspaceId(expected)!==workspaceId(this.env.DASHSCOPE_WORKSPACE_ID))return fail('workspace_mismatch',409);
         if(path==='/rt/qwen-check'){
           if(!this.reserve('qwen-check',12))return fail('check_quota',429);
-          return checkQwen(this.env,mode).then(error=>error?fail(error,502):json({ready:true}));
+          return checkQwen(this.env,mode).then(error=>error?fail(error,502):json({ready:true,...this.hostIntroduction()}));
         }
       }else if(path==='/rt/qwen-check')return fail('configuration');
       else if(mode!=='check'&&!(mode==='cloud'&&this.env.AI))return fail('configuration',503);
       if(this.rooms.size>=12||[...this.rooms.values()].filter(r=>r.mode===mode).length>=5)return fail('busy',429);
       const room=new Room(this,mode);
       this.rooms.set(room.code,room);
-      return json(room.member('en'),201);
+      return json({...room.member('en'),...(Object.hasOwn(MODELS,mode)?this.hostIntroduction():{})},201);
     }
     if(path==='/rt/join'){
       const room=this.rooms.get(req.headers.get('X-Fair-Room'));

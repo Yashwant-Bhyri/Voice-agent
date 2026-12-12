@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="./app-icon.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./preview.mjs" type="module"></script>
-  <script src="./meeting.mjs?v=19" type="module"></script>
+  <script src="./meeting.mjs?v=20" type="module"></script>
   <meta name="fair-relay-origin" content="https://fair-interpreter.123040005.workers.dev">
   <meta name="referrer" content="no-referrer">
   <link rel="stylesheet" href="./meeting.css?v=19">
@@ -388,13 +388,16 @@
           </section>
           <details id="realtime-profile">
             <summary>My introduction &amp; résumés · 个人资料</summary>
-            <label>Import your profile JSON on this device
+            <label>Optional · Import a different introduction or add résumé PDFs
               <input type="file" id="realtime-import" accept=".json,application/json">
             </label>
+            <button type="button" class="secondary" id="realtime-sync" hidden>Save Parts 1–3 for future host sign-ins</button>
+            <p>Optional. Use your host code above to save only the three messages on the meeting service. Anyone with your host code can load them.</p>
+            <button type="button" class="secondary" id="realtime-unsync">Delete synced copy</button>
             <p id="realtime-import-status" role="status"></p>
             <div id="realtime-copies" class="profile-links" hidden></div>
             <p>Only import files you trust. Anyone using this browser profile can see them. Nothing is sent automatically.</p>
-            <button type="button" id="realtime-forget" hidden>Remove introduction and bundled PDFs</button>
+            <button type="button" id="realtime-forget" hidden>Remove saved introduction and PDFs from this device</button>
           </details>
           <button id="realtime-library" class="library-link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="15" height="18" rx="3"/><path d="M9 3v18m3-13h5m-5 4h4M3 8h3m-3 8h3"/></svg>Notes, summaries &amp; résumé<span>›</span></button>
           <details id="realtime-tests">

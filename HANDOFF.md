@@ -1,10 +1,14 @@
 # Fair Interpreter handoff · 2026-12-12
 
-[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=19#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
+[Open the meeting lobby](https://fair-voice-bridge.pages.dev/?v=20#talk) · [Read configuration flags](https://fair-voice-bridge.pages.dev/rt/health)
 
 At commit 0e911bd, production returned true for cloud, qwen, workspace, key and host. The lobby selected Qwen 3.8 Omni Flash Realtime. These flags only verify presence and format. Keep the three secrets on the production fair-interpreter Worker. The host enters only FAIR_ACCESS_CODE. The guest scans the invitation. Never paste credentials into source control, chat, or a URL.
 
-## Current status · v19.1
+## Current status · v20
+
+The public code contains no personal messages or PDFs. The private setup link supplies three bilingual messages as a gzip-compressed fragment, cleared on page load. Local profiles have priority. Optional sync is behind host authentication. SQLite stores only the three text pairs if the host requests it. Guest, free and test rooms never receive those parts automatically. Verify by reloading a fresh host browser and inspecting Quick messages before starting a meeting. Keep all personal setup links and profiles out of GitHub.
+
+## Previous status · v19.1
 
 The first live switch during rollout ended with peer_closed. The next switched routes but exposed a duplicate mic_ready signal that caused invalid_control. The relay now accepts repeat confirmations. Check phoneResumeVersion 2 in health. The new integration test runs two real client state machines through the hub and switches each in turn.
 

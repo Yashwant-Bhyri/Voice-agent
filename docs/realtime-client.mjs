@@ -36,7 +36,7 @@ function memberOf(data) {
   return Object.freeze({code:data.code,token:data.token,role:data.role,...(data.mode?{mode:data.mode}:{})});
 }
 
-async function postRoom(relay,path,{accessCode,mode,roomCode,expected,signal,fetchImpl=globalThis.fetch}={}) {
+async function postRoom(relay,path,{accessCode,mode,roomCode,expected,signal,onIntroduction,fetchImpl=globalThis.fetch}={}) {
   const base = relayOrigin(relay);
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -56,6 +56,9 @@ async function postRoom(relay,path,{accessCode,mode,roomCode,expected,signal,fet
     const payload = await response.json();
     if (!response.ok) {
       throw new RealtimeError(CONTROL.test(payload?.error ?? '') ? payload.error : 'room_request_failed');
+    }
+    if(accessCode&&['omni','translate'].includes(mode)&&typeof payload.intro==='string'){
+      notify(onIntroduction,payload.intro);
     }
     if(path==='/rt/qwen-check'){
       if(payload.ready!==true)throw new RealtimeError('room_request_failed');
@@ -78,10 +81,10 @@ function postHost(relay,path,{workspace='',...options}){
   return postRoom(relay,path,{...options,expected});
 }
 
-export function checkQwenConnection(relay,{mode,accessCode,workspace='',signal,fetchImpl}){
+export function checkQwenConnection(relay,{mode,accessCode,workspace='',signal,onIntroduction,fetchImpl}){
   if(!['omni','translate'].includes(mode)||typeof accessCode!=='string'||/^sk-/i.test(accessCode)||!/^[!-~]{8,128}$/.test(accessCode))
     return Promise.reject(new RealtimeError('access_code_required'));
-  return postHost(relay,'/rt/qwen-check',{mode,accessCode,workspace,signal,fetchImpl});
+  return postHost(relay,'/rt/qwen-check',{mode,accessCode,workspace,signal,onIntroduction,fetchImpl});
 }
 export function createRealtimeRoom(relay,{accessCode,...options}={}) {
   if(['cloud','check'].includes(options.mode))return postRoom(relay,'/rt/rooms',{...options});

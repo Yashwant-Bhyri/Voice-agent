@@ -1,6 +1,6 @@
 # Fair Interpreter · 招聘会口译
 
-[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=19#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
+[Open two phones](https://fair-voice-bridge.pages.dev/#talk) · [Direct Worker](https://fair-interpreter.123040005.workers.dev/#talk) · [GitHub Pages](https://yashwant-bhyri.github.io/Voice-agent/?v=20#talk) · [Offline phrases](docs/mandarin-phrase-card.pdf)
 
 Use an up-to-date Safari or Chrome with the screen awake. The separate practice screen uses fixed examples.
 
@@ -15,9 +15,9 @@ If another app interrupts sound, return to this tab and tap **Resume audio · �
 
 ### In-meeting messages
 
-Hosts can preview and copy **Quick messages** before connecting, including while waiting for the guest. The standard phrases work without a profile. If the numbered parts are missing, use the same site, browser and phone where you imported the profile, or import it again. In the call choose **Load introduction** if needed.
+Open your private setup link once to load Parts 1–3. The link carries only your introduction in its fragment. Anyone with it can read the words. Keep the link private. The app removes the fragment and remembers your introduction on this browser and site. A previously saved profile takes priority. Use **My introduction & résumés** to remove a local copy or optionally add PDFs. The separate notebook PDF is unaffected.
 
-Refresh both phones. In the host lobby open **My introduction & résumés** and load the private profile JSON. Bundled English and Chinese PDFs appear here, in Notes and in the notebook. Removing the profile clears both bundled PDFs and the cues. A separate notebook PDF is unaffected. You can also choose a private JSON file containing an array of three objects, each with English `en` and Mandarin `zh` strings, together under 600 characters per pair. The introduction stays in local storage for that browser and site until removed. Other users of the same profile can see it. Keep the file out of GitHub. The résumé PDF is separate and is never sent to a model.
+To use the introduction on other devices, enter your host code and choose **Save Parts 1–3 for future host sign-ins**. This optional action saves only the bilingual text to the meeting service. A successful Qwen room creation or connection check loads the saved parts automatically on a new browser. Anyone with your host code can access that text. Use **Delete synced copy** to clear the server copy. Remove saved local copies separately.
 
 Tap a numbered part or a contact prompt to preview it. Edit it and tap **Send**. Each send is one message, including both languages when provided. Typed messages are displayed verbatim and silently. Cloudflare mode also offers **Translate & send** for short text up to 300 characters. Both participants must opt in to save finalized captions and messages in the host’s notebook. The live view shows the latest 40 rows. Open **Review meeting summary → Full transcript** after leaving. Ask permission before recording contact details.
 

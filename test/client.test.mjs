@@ -536,3 +536,16 @@ test('first live heartbeat can go missing, retries end with a specific error',as
   assert.deepEqual(h.errors,['relay_timeout']);
   assert.equal(h.track.stopped,true);
 });
+
+test('stock preload stays outside the room credentials and guest invite',async()=>{
+  const keys=[];
+  const opts={accessCode:access,onIntroduction:key=>keys.push(key),
+    fetchImpl:async()=>Response.json({...member,mode:'omni',intro:'preview-only'})};
+  const host=await createRealtimeRoom(relay,{...opts,mode:'omni'});
+  assert.deepEqual(keys,['preview-only']);
+  assert.equal(host.intro,undefined);
+  const invite=realtimeInvite(relay+'/#intro=preview-only',host.code);
+  assert.equal(invite,relay+'/#rt='+member.code);
+  await createRealtimeRoom(relay,{...opts,mode:'cloud'});
+  assert.deepEqual(keys,['preview-only']);
+});
